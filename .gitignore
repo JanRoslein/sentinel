@@ -9,8 +9,8 @@ dist/windows/
 testimgs/
 progress.md
 
-# Model weights (repo-local checkpoint, ~600 MB) and local runtime data
-weights/
+# Model checkpoint is served via Git LFS (weights/*.safetensors tracked in .gitattributes);
+# local runtime data stays out of the repo
 data/
 
 # Local secrets / environment
