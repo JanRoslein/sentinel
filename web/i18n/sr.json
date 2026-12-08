@@ -46,6 +46,7 @@
   "search.text_query": "Текстуални упит",
   "search.text_ph": "нпр. црвени седан, улаз у луку",
   "search.ref_image": "Или референтна слика",
+  "search.results_breakdown": "{shown} приказано · {matching} подудара · {scanned} скенирано",
   "search.results_label": "Резултати (1–500)",
   "search.btn": "Претражи",
   "search.score_cutoff": "Праг оцене",

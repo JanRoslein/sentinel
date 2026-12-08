@@ -46,6 +46,7 @@
   "search.text_query": "Tekstquery",
   "search.text_ph": "bijv. rode sedan, haveningang",
   "search.ref_image": "Of referentieafbeelding",
+  "search.results_breakdown": "{shown} getoond · {matching} overeenkomend · {scanned} gescand",
   "search.results_label": "Resultaten (1–500)",
   "search.btn": "Zoeken",
   "search.score_cutoff": "Score-drempelwaarde",

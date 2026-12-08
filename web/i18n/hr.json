@@ -46,6 +46,7 @@
   "search.text_query": "Tekstualni upit",
   "search.text_ph": "npr. crveni sedan, ulaz u luku",
   "search.ref_image": "Ili referentna slika",
+  "search.results_breakdown": "{shown} prikazanih · {matching} podudaranih · {scanned} skeniranih",
   "search.results_label": "Rezultati (1–500)",
   "search.btn": "Pretraži",
   "search.score_cutoff": "Prag ocjene",

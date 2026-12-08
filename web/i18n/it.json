@@ -46,6 +46,7 @@
   "search.text_query": "Query di testo",
   "search.text_ph": "es. berlina rossa, ingresso del porto",
   "search.ref_image": "O immagine di riferimento",
+  "search.results_breakdown": "{shown} mostrati · {matching} corrispondenti · {scanned} analizzati",
   "search.results_label": "Risultati (1–500)",
   "search.btn": "Cerca",
   "search.score_cutoff": "Soglia punteggio",

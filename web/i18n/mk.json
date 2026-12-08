@@ -46,6 +46,7 @@
   "search.text_query": "Текстуален упит",
   "search.text_ph": "напр. црвен седан, влез во пристаништето",
   "search.ref_image": "Или референтна слика",
+  "search.results_breakdown": "{shown} прикажани · {matching} подудрувачки · {scanned} скенирани",
   "search.results_label": "Резултати (1–500)",
   "search.btn": "Пребарувај",
   "search.score_cutoff": "Праг на оцената",

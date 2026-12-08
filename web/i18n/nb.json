@@ -46,6 +46,7 @@
   "search.text_query": "Tekstspørring",
   "search.text_ph": "f.eks. rød sedan, havneinngang",
   "search.ref_image": "Eller referansebilde",
+  "search.results_breakdown": "{shown} vist · {matching} treff · {scanned} skannet",
   "search.results_label": "Resultater (1–500)",
   "search.btn": "Søk",
   "search.score_cutoff": "Poengterskel",

@@ -46,6 +46,7 @@
   "search.text_query": "Teksto užklausa",
   "search.text_ph": "pvz. raudonas sedanas, uosto įėjimas",
   "search.ref_image": "Arba referencinis vaizdas",
+  "search.results_breakdown": "{shown} rodoma · {matching} atitinka · {scanned} nuskaityta",
   "search.results_label": "Rezultatai (1–500)",
   "search.btn": "Ieškoti",
   "search.score_cutoff": "Balų slenkstis",

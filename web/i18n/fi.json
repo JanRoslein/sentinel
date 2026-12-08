@@ -46,6 +46,7 @@
   "search.text_query": "Tekstihaku",
   "search.text_ph": "esim. punainen sedan, sataman sisäänkulku",
   "search.ref_image": "Tai viitekuva",
+  "search.results_breakdown": "{shown} näytetty · {matching} vastaavaa · {scanned} skannattu",
   "search.results_label": "Tulokset (1–500)",
   "search.btn": "Hae",
   "search.score_cutoff": "Pisteiden raja-arvo",

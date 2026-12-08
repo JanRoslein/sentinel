@@ -46,6 +46,7 @@
   "search.text_query": "Consulta de texto",
   "search.text_ph": "p. ej. sedán rojo, entrada del puerto",
   "search.ref_image": "O imagen de referencia",
+  "search.results_breakdown": "{shown} mostrados · {matching} coincidentes · {scanned} analizados",
   "search.results_label": "Resultados (1–500)",
   "search.btn": "Buscar",
   "search.score_cutoff": "Umbral de puntuación",

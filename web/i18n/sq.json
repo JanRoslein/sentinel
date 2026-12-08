@@ -46,6 +46,7 @@
   "search.text_query": "Kërkim me tekst",
   "search.text_ph": "p.sh. sedan i kuq, hyrja e portit",
   "search.ref_image": "Ose imazh referencë",
+  "search.results_breakdown": "{shown} shfaqur · {matching} përputhjet · {scanned} skanuar",
   "search.results_label": "Rezultatet (1–500)",
   "search.btn": "Kërko",
   "search.score_cutoff": "Pragu i skores",

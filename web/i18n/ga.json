@@ -46,6 +46,7 @@
   "search.text_query": "Cuardach téacs",
   "search.text_ph": "m.sh. seadán dearg, iontógáil na caithríne",
   "search.ref_image": "Nó íomhá tagartha",
+  "search.results_breakdown": "{shown} taispeánta · {matching} comhfheasach · {scanned} scanta",
   "search.results_label": "Torthaí (1–500)",
   "search.btn": "Cuardaigh",
   "search.score_cutoff": "Teasc scór",

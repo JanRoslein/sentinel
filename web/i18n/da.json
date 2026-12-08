@@ -46,6 +46,7 @@
   "search.text_query": "Tekstsøgning",
   "search.text_ph": "f.eks. rød sedan, havneindgang",
   "search.ref_image": "Eller referencebillede",
+  "search.results_breakdown": "{shown} vist · {matching} matchende · {scanned} scannet",
   "search.results_label": "Resultater (1–500)",
   "search.btn": "Søg",
   "search.score_cutoff": "Poengtærskel",

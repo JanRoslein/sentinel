@@ -46,6 +46,7 @@
   "search.text_query": "Testu-bilaketa",
   "search.text_ph": "adib. sedan gorria, portuko sarrera",
   "search.ref_image": "Edo irudi erreferentziala",
+  "search.results_breakdown": "{shown} erakutsita · {matching} bat datoz · {scanned} eskaneatuta",
   "search.results_label": "Emaitzak (1–500)",
   "search.btn": "Bilatu",
   "search.score_cutoff": "Puntuazio-muga",

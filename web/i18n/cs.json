@@ -46,6 +46,7 @@
   "search.text_query": "Textový dotaz",
   "search.text_ph": "např. červené sedan, vstup do přístavu",
   "search.ref_image": "Nebo referenční obrázek",
+  "search.results_breakdown": "{shown} zobrazeno · {matching} odpovídajících · {scanned} prohledáno",
   "search.results_label": "Výsledky (1–500)",
   "search.btn": "Hledat",
   "search.score_cutoff": "Práh skóre",

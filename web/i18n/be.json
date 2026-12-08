@@ -46,6 +46,7 @@
   "search.text_query": "Тэкставы запыт",
   "search.text_ph": "напр. чырвоны седан, уваход у порт",
   "search.ref_image": "Або рэферентная выява",
+  "search.results_breakdown": "{shown} паказана · {matching} адпаведных · {scanned} прасканавана",
   "search.results_label": "Вынікі (1–500)",
   "search.btn": "Шукаць",
   "search.score_cutoff": "Парог ацэнкі",

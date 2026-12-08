@@ -46,6 +46,7 @@
   "search.text_query": "Interogare text",
   "search.text_ph": "ex. sedan roșu, intrarea portului",
   "search.ref_image": "Sau imagine de referință",
+  "search.results_breakdown": "{shown} afișate · {matching} potrivite · {scanned} scanate",
   "search.results_label": "Rezultate (1–500)",
   "search.btn": "Caută",
   "search.score_cutoff": "Prag scor",

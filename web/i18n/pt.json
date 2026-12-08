@@ -46,6 +46,7 @@
   "search.text_query": "Consulta de texto",
   "search.text_ph": "ex.: sedan vermelho, entrada do porto",
   "search.ref_image": "Ou imagem de referência",
+  "search.results_breakdown": "{shown} mostrados · {matching} correspondentes · {scanned} analisados",
   "search.results_label": "Resultados (1–500)",
   "search.btn": "Pesquisar",
   "search.score_cutoff": "Limite de pontuação",

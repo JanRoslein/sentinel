@@ -46,6 +46,7 @@
   "search.text_query": "Requête texte",
   "search.text_ph": "ex. berline rouge, entrée du port",
   "search.ref_image": "Ou image de référence",
+  "search.results_breakdown": "{shown} affichés · {matching} correspondants · {scanned} analysés",
   "search.results_label": "Résultats (1–500)",
   "search.btn": "Rechercher",
   "search.score_cutoff": "Seuil de score",

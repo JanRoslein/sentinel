@@ -46,6 +46,7 @@
   "search.text_query": "Textsökning",
   "search.text_ph": "t.ex. röd sedan, hamninfart",
   "search.ref_image": "Eller referensbild",
+  "search.results_breakdown": "{shown} visade · {matching} matchande · {scanned} skannade",
   "search.results_label": "Resultat (1–500)",
   "search.btn": "Sök",
   "search.score_cutoff": "Poängtröskel",

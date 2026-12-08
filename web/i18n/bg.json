@@ -46,6 +46,7 @@
   "search.text_query": "Текстов запитване",
   "search.text_ph": "напр. червен седан, вход на пристанището",
   "search.ref_image": "Или референтно изображение",
+  "search.results_breakdown": "{shown} показани · {matching} съвпадащи · {scanned} сканирани",
   "search.results_label": "Резултати (1–500)",
   "search.btn": "Търси",
   "search.score_cutoff": "Праг на оценката",

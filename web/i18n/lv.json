@@ -46,6 +46,7 @@
   "search.text_query": "Teksta vaicājums",
   "search.text_ph": "piem. sarkans sedans, ostas ieeja",
   "search.ref_image": "Vai atsauces attēls",
+  "search.results_breakdown": "{shown} rādīti · {matching} atbilstoši · {scanned} skenēti",
   "search.results_label": "Rezultāti (1–500)",
   "search.btn": "Meklēt",
   "search.score_cutoff": "Punktu slieksnis",

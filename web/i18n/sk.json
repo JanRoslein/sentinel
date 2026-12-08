@@ -46,6 +46,7 @@
   "search.text_query": "Textový dopyt",
   "search.text_ph": "napr. červený sedan, vstup do prístavu",
   "search.ref_image": "Alebo referenčný obrázok",
+  "search.results_breakdown": "{shown} zobrazených · {matching} zodpovedajúcich · {scanned} prehľadaných",
   "search.results_label": "Výsledky (1–500)",
   "search.btn": "Hľadať",
   "search.score_cutoff": "Práh skóre",

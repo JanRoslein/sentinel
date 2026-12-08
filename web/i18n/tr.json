@@ -46,6 +46,7 @@
   "search.text_query": "Metin sorgusu",
   "search.text_ph": "örn. kırmızı sedan, liman girişi",
   "search.ref_image": "Veya referans görüntü",
+  "search.results_breakdown": "{shown} gösteriliyor · {matching} eşleşen · {scanned} taranan",
   "search.results_label": "Sonuçlar (1–500)",
   "search.btn": "Ara",
   "search.score_cutoff": "Skor eşiği",

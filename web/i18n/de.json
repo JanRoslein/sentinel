@@ -46,6 +46,7 @@
   "search.text_query": "Textsuche",
   "search.text_ph": "z. B. roter Sedan, Hafenentrée",
   "search.ref_image": "Oder Referenzbild",
+  "search.results_breakdown": "{shown} angezeigt · {matching} passend · {scanned} gescannt",
   "search.results_label": "Ergebnisse (1–500)",
   "search.btn": "Suchen",
   "search.score_cutoff": "Schwellwert",

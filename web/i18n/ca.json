@@ -46,6 +46,7 @@
   "search.text_query": "Consulta de text",
   "search.text_ph": "p. ex. sedà vermell, entrada del port",
   "search.ref_image": "O imatge de referència",
+  "search.results_breakdown": "{shown} mostrats · {matching} coincidents · {scanned} escanejats",
   "search.results_label": "Resultats (1–500)",
   "search.btn": "Cerca",
   "search.score_cutoff": "Llindar de puntuació",

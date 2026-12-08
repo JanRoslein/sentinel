@@ -46,6 +46,7 @@
   "search.text_query": "Tfittxija b'test",
   "search.text_ph": "eż. sedan aħmar, dħul tal-port",
   "search.ref_image": "Jew immaġni ta' referenza",
+  "search.results_breakdown": "{shown} muri · {matching} qbilħu · {scanned} miskanti",
   "search.results_label": "Riżultati (1–500)",
   "search.btn": "Fittex",
   "search.score_cutoff": "Limitu tas-skor",

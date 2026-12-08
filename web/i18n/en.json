@@ -52,6 +52,7 @@
   "search.text_query": "Text query",
   "search.text_ph": "e.g. red sedan, harbor entrance",
   "search.ref_image": "Or reference image",
+  "search.results_breakdown": "{shown} shown · {matching} matching · {scanned} scanned",
   "search.results_label": "Results (1–500)",
   "search.btn": "Search",
   "search.score_cutoff": "Score cutoff",

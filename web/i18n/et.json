@@ -46,6 +46,7 @@
   "search.text_query": "Teksti päring",
   "search.text_ph": "nt punane sedan, sadama sissepääs",
   "search.ref_image": "Või referentspilt",
+  "search.results_breakdown": "{shown} kuvatud · {matching} vastavad · {scanned} skaneeritud",
   "search.results_label": "Tulemused (1–500)",
   "search.btn": "Otsi",
   "search.score_cutoff": "Skoori lävi",

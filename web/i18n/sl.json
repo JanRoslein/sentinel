@@ -46,6 +46,7 @@
   "search.text_query": "Besedilna poizvedba",
   "search.text_ph": "npr. rdeč sedan, vhod v pristanišče",
   "search.ref_image": "Ali referenčna slika",
+  "search.results_breakdown": "{shown} prikazanih · {matching} ujemajočih · {scanned} pregledanih",
   "search.results_label": "Rezultati (1–500)",
   "search.btn": "Išči",
   "search.score_cutoff": "Prag ocene",

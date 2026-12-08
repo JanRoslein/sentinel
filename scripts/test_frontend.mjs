@@ -84,7 +84,7 @@ class FakeElement {
   set textContent(value) { this._textContent = String(value); }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter((x) => x !== fn); }
-  appendChild(child) { this.children.push(child); return child; }
+  appendChild(child) { const i = this.children.indexOf(child); if (i !== -1) this.children.splice(i, 1); this.children.push(child); return child; }
   removeChild(child) { this.children = this.children.filter((x) => x !== child); return child; }
   querySelector() { return new FakeElement(); }
   querySelectorAll() { return []; }
@@ -150,7 +150,7 @@ function loadApp() {
     batchDone, batchRunning, renderDock, paintBatchPanel, paintStartIndexingButton,
     renderCaseList, paintAll, cancelBatch, toast, refreshProgress, startPolling,
     stopPollingIfIdle, uploadWithProgress, parseRetryAfter, I18N,
-    runSearch, matchingResults, visibleResults, renderResults, resultLimit, RESULT_DOM_LIMIT,
+    runSearch, matchingResults, visibleResults, renderResults, scheduleRenderResults, resultLimit, RESULT_DOM_LIMIT,
     UPLOAD_CONCURRENCY, MAX_503_RETRIES, FAILED_LIST_CAP, UPLOAD_TIMEOUT_MS,
     PROGRESS_POLL_MS, activeUploads,
     setUploadWithProgress(fn) { uploadWithProgress = fn; },
@@ -996,4 +996,91 @@ test('image search requests scope=all + output k across selected cases', async (
   assert.ok(sent.opts.form.entries.some((x) => x[0] === 'k' && x[1] === '42'));
   assert.ok(sent.opts.form.entries.some((x) => x[0] === 'scope' && x[1] === 'all'));
   assert.ok(sent.opts.form.entries.some((x) => x[0] === 'cases' && x[1] === 'case-1,case-2'));
+});
+
+test('cutoff responsiveness: full score range; frame coalescing; keyed retained images are not recreated', () => {
+  const htmlSlider = INDEX_HTML.match(/<input[^>]*id="cutoff-slider"[^>]*>/)[0];
+  assert.match(htmlSlider, /min="-1"/); // cosine scores range from -1 to 1
+  assert.match(htmlSlider, /max="1"/);
+
+  const app = loadApp();
+  let scheduled = [];
+  app.sandbox.requestAnimationFrame = (fn) => { scheduled.push(fn); return scheduled.length; };
+  app.scheduleRenderResults();
+  app.scheduleRenderResults();
+  app.scheduleRenderResults();
+  assert.equal(scheduled.length, 1, 'a burst of slider input schedules at most one frame');
+  scheduled = []; // don't execute here; test actual keyed rendering separately
+
+  app.$('#k-input').value = '500';
+  app.state.viewMode = 'top';
+  app.state.cutoff = 0;
+  app.state.results = [
+    searchResult('a', 0.9, 'case-1'),
+    searchResult('b', 0.8, 'case-1'),
+    searchResult('c', 0.7, 'case-1'),
+  ];
+  app.renderResults();
+  const grid = app.$('#results-grid');
+  const keyFor = (id) => `case-1\n${id}`;
+  const a = grid.children.find((x) => x.dataset.key === keyFor('a'));
+  const b = grid.children.find((x) => x.dataset.key === keyFor('b'));
+  const c = grid.children.find((x) => x.dataset.key === keyFor('c'));
+  assert.ok(a && b && c);
+
+  // Same retained images, changed score order + cutoff; no innerHTML reset / image replacement.
+  app.state.results = [
+    searchResult('b', 0.95, 'case-1'),
+    searchResult('c', 0.85, 'case-1'),
+    searchResult('a', 0.75, 'case-1'),
+  ];
+  app.renderResults();
+  assert.equal(grid.children.find((x) => x.dataset.key === keyFor('a')), a);
+  assert.equal(grid.children.find((x) => x.dataset.key === keyFor('b')), b);
+  assert.equal(grid.children.find((x) => x.dataset.key === keyFor('c')), c);
+  assert.deepEqual(Array.from(grid.children.map((x) => x.dataset.key)), [keyFor('b'), keyFor('c'), keyFor('a')]);
+
+  app.state.cutoff = 0.8;
+  app.renderResults();
+  assert.deepEqual(Array.from(grid.children.map((x) => x.dataset.key)), [keyFor('b'), keyFor('c')]);
+  assert.equal(grid.children[0], b, 'retained lowest... highest matching image object stays in DOM');
+});
+
+test('actual cutoff slider event updates latest value once per animation frame', () => {
+  const app = loadApp();
+  let frame;
+  app.sandbox.requestAnimationFrame = (fn) => { frame = fn; return 1; };
+  app.state.results = [searchResult('a', 0.5)]; // renderResults would require a full DOM; test scheduling only
+  const slider = app.$('#cutoff-slider');
+  slider.value = '0.25';
+  slider.listeners.input[0]({ target: slider });
+  slider.value = '0.75';
+  slider.listeners.input[0]({ target: slider });
+  assert.equal(app.state.cutoff, 0.75, 'every input updates state; rendering uses latest at frame time');
+  assert.equal(app.$('#cutoff-val').textContent, '0.75');
+  // Only one frame is pending; it wasn't run twice. Reset scheduling by inspecting app schedule no-op.
+  app.scheduleRenderResults(); // no additional frame while queued
+  assert.ok(frame, 'animation frame requested');
+});
+
+test('Bottom N + cutoff remains transparently responsive when rendered N images do not change', () => {
+  const app = loadApp();
+  app.$('#k-input').value = '1';
+  app.state.results = [searchResult('low', -1), searchResult('mid', 0.5), searchResult('high', 1)];
+  app.state.viewMode = 'bottom';
+
+  const slider = app.$('#cutoff-slider');
+  const at = (value) => {
+    slider.value = String(value);
+    slider.listeners.input[0]({ target: slider }); // schedule; render matching directly for synchronous assertion
+    app.state.upperBound = value;
+    app.renderResults();
+    return app.$('#results-summary').textContent;
+  };
+
+  assert.equal(at(1), '1 shown · 3 matching · 3 scanned');
+  assert.equal(at(0.5), '1 shown · 2 matching · 3 scanned', 'matching responds even if Bottom N image stays same');
+  assert.equal(at(0), '1 shown · 1 matching · 3 scanned'); // only -1 remains at/below zero in this pool
+  assert.equal(at(-1), '1 shown · 1 matching · 3 scanned');
+  assert.equal(at(-1.01), '0 shown · 0 matching · 3 scanned'); // test matching state; browser slider itself clamps min=-1
 });

@@ -46,6 +46,7 @@
   "search.text_query": "Текстовый запрос",
   "search.text_ph": "напр. красный седан, вход в порт",
   "search.ref_image": "Или референсное изображение",
+  "search.results_breakdown": "{shown} показано · {matching} подходящих · {scanned} просканировано",
   "search.results_label": "Результаты (1–500)",
   "search.btn": "Найти",
   "search.score_cutoff": "Порог оценки",

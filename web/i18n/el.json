@@ -46,6 +46,7 @@
   "search.text_query": "Αναζήτηση κειμένου",
   "search.text_ph": "π.χ. κόκκινο σεντάν, είσοδος λιμανιού",
   "search.ref_image": "Ή εικόνα αναφοράς",
+  "search.results_breakdown": "{shown} εμφανίζονται · {matching} ταιριάζουν · {scanned} σαρώθηκαν",
   "search.results_label": "Αποτελέσματα (1–500)",
   "search.btn": "Αναζήτηση",
   "search.score_cutoff": "Όριο σκορ",

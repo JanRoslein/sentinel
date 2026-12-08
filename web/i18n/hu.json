@@ -46,6 +46,7 @@
   "search.text_query": "Szöveges lekérdezés",
   "search.text_ph": "pl. piros szedán, kikötő bejárata",
   "search.ref_image": "Vagy referenciakép",
+  "search.results_breakdown": "{shown} megjelenítve · {matching} egyező · {scanned} átvizsgált",
   "search.results_label": "Eredmények (1–500)",
   "search.btn": "Keresés",
   "search.score_cutoff": "Pontszám küszöb",

@@ -46,6 +46,7 @@
   "search.text_query": "Zapytanie tekstowe",
   "search.text_ph": "np. czerwony sedan, wejście do portu",
   "search.ref_image": "Albo obraz referencyjny",
+  "search.results_breakdown": "{shown} widocznych · {matching} pasujących · {scanned} przeskanowanych",
   "search.results_label": "Wyniki (1–500)",
   "search.btn": "Szukaj",
   "search.score_cutoff": "Próg punktacji",

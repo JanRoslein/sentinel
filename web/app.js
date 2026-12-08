@@ -896,7 +896,7 @@ $('#cutoff-slider').addEventListener('input', (e) => {
   const v = parseFloat(e.target.value);
   if (state.viewMode === 'top') state.cutoff = v; else state.upperBound = v;
   $('#cutoff-val').textContent = v.toFixed(2);
-  renderResults();
+  scheduleRenderResults();
 });
 
 const RESULT_DOM_LIMIT = 500; // rendered cards are bounded; filtering happens before this limit
@@ -930,6 +930,8 @@ function clearResults() {
   $('#results-grid').innerHTML = '';
   $('#search-controls').classList.add('d-none');
   $('#search-status').textContent = '';
+  const summary = $('#results-summary');
+  if (summary) summary.textContent = '';
 }
 
 // displayName: what the user should see for an image — the original upload filename when
@@ -937,57 +939,112 @@ function clearResults() {
 // persisted) have no recoverable original and keep showing the stored UUID-based name.
 function displayName(meta, id) { return meta.original_name || meta.filename || id; }
 
+function resultKey(r, rCase = r.case_id || state.currentCase) { return `${rCase}\n${r.id}`; }
+
+function createResultCard(r, rCase, key) {
+  const canDelete = state.role === 'owner' || state.role === 'editor';
+  const card = document.createElement('div');
+  card.className = 'card result-card';
+  card.dataset.id = r.id;
+  card.dataset.key = key;
+  card.dataset.caseId = rCase;
+  card.innerHTML = `
+    <input type="checkbox" class="form-check-input select-check" title="${escapeHtml(t('js.select_for_download_title'))}">
+    <span class="score-pill mono"></span>
+    ${canDelete ? `<button class="btn-remove-img" title="${escapeHtml(t('js.remove_img_title'))}">✕</button>` : ''}
+    <img class="thumb" loading="lazy" decoding="async" alt="">
+    <div class="result-meta">
+      <div class="small text-truncate"></div>
+      <div class="label-caps"></div>
+    </div>`;
+  const img = card.querySelector('img.thumb');
+  img.src = `/api/v1/cases/${rCase}/images/${r.id}/file`;
+  img.addEventListener('error', () => { // stale vector without a DB row / file — show placeholder
+    img.style.objectFit = 'none';
+    img.src = '';
+    img.alt = 'unavailable';
+    img.parentElement && card.classList.add('opacity-50');
+  });
+  img.addEventListener('click', () => {
+    const i = visibleResults().findIndex((x) => resultKey(x, x.case_id || state.currentCase) === key);
+    if (i >= 0) openLightbox(i, rCase);
+  });
+  card.querySelector('.select-check').addEventListener('change', (e) => {
+    if (e.target.checked) state.selected.add(r.id); else state.selected.delete(r.id);
+    card.classList.toggle('selected', e.target.checked);
+  });
+  const rm = card.querySelector('.btn-remove-img');
+  if (rm) rm.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const name = displayName(state.imageMeta.get(r.id) || {}, r.id);
+    if (!confirm(t('js.remove_img_confirm', { name }))) return;
+    try {
+      await api(`/api/v1/cases/${rCase}/images/${r.id}`, { method: 'DELETE' });
+      state.results = state.results.filter((x) => x.id !== r.id);
+      state.imageMeta.delete(r.id);
+      state.selected.delete(r.id);
+      toast(t('js.image_removed'));
+      renderResults();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  return card;
+}
+
 function renderResults() {
   const grid = $('#results-grid');
-  // visibleResults(): full pool → score cutoff → global Top/Bottom N → max500 rendered.
-  grid.innerHTML = '';
-  const vis = visibleResults();
+  // matchingResults(): full pool → cutoff → global Top/Bottom N; renderResults(): keyed max500.
+  const matching = matchingResults();
+  const vis = matching.slice(0, resultLimit());
   if (state.results.length) $('#search-controls').classList.remove('d-none');
   $('#cutoff-val').textContent = parseFloat($('#cutoff-slider').value).toFixed(2);
-
-  vis.forEach((r, i) => {
-    const meta = state.imageMeta.get(r.id) || {};
-    const canDelete = state.role === 'owner' || state.role === 'editor';
-    const rCase = r.case_id || state.currentCase; // owning case — multi-case search results live in several
-    const card = document.createElement('div');
-    card.className = 'card result-card' + (state.selected.has(r.id) ? ' selected' : '');
-    card.dataset.id = r.id;
-    card.innerHTML = `
-      <input type="checkbox" class="form-check-input select-check ${state.selected.has(r.id) ? 'checked' : ''}" title="${escapeHtml(t('js.select_for_download_title'))}">
-      <span class="score-pill mono">${r.score.toFixed(3)}</span>
-      ${canDelete ? `<button class="btn-remove-img" title="${escapeHtml(t('js.remove_img_title'))}">✕</button>` : ''}
-      <img class="thumb" loading="lazy" src="/api/v1/cases/${rCase}/images/${r.id}/file" alt="">
-      <div class="result-meta">
-        <div class="small text-truncate" title="${escapeHtml(displayName(meta, r.id))}">${escapeHtml(displayName(meta, r.id))}</div>
-        <div class="label-caps">${r.caption ? escapeHtml(r.caption) : t('js.no_caption')}</div>
-      </div>`;
-    const img = card.querySelector('img.thumb');
-    img.addEventListener('error', () => { // stale vector without a DB row / file — show placeholder
-      img.style.objectFit = 'none';
-      img.src = '';
-      img.alt = 'unavailable';
-      img.parentElement && card.classList.add('opacity-50');
-    });
-    img.addEventListener('click', () => openLightbox(i, rCase));
-    card.querySelector('.select-check').addEventListener('change', (e) => {
-      if (e.target.checked) state.selected.add(r.id); else state.selected.delete(r.id);
-      card.classList.toggle('selected', e.target.checked);
-    });
-    const rm = card.querySelector('.btn-remove-img');
-    if (rm) rm.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      if (!confirm(t('js.remove_img_confirm', { name: displayName(meta, r.id) }))) return;
-      try {
-        await api(`/api/v1/cases/${rCase}/images/${r.id}`, { method: 'DELETE' });
-        state.results = state.results.filter((x) => x.id !== r.id);
-        state.imageMeta.delete(r.id);
-        state.selected.delete(r.id);
-        toast(t('js.image_removed'));
-        renderResults();
-      } catch (err) { toast(err.message, 'error'); }
-    });
-    grid.appendChild(card);
+  const summary = $('#results-summary');
+  if (summary) summary.textContent = t('search.results_breakdown', {
+    shown: vis.length, matching: matching.length, scanned: state.results.length,
   });
+
+  const existing = new Map();
+  for (const child of Array.from(grid.children)) {
+    if (child.dataset.key) existing.set(child.dataset.key, child); else grid.removeChild(child);
+  }
+  const wanted = new Set();
+
+  for (const r of vis) {
+    const rCase = r.case_id || state.currentCase; // owning case — multi-case search results live in several
+    const key = resultKey(r, rCase);
+    wanted.add(key);
+    let card = existing.get(key);
+    if (!card) card = createResultCard(r, rCase, key); // retained cards never recreate/reload <img>
+    const selected = state.selected.has(r.id);
+    const meta = state.imageMeta.get(r.id) || {};
+    const name = displayName(meta, r.id);
+    const caption = r.caption || t('js.no_caption');
+    card.querySelector('.score-pill').textContent = r.score.toFixed(3);
+    const nameEl = card.querySelector('.result-meta .small');
+    nameEl.textContent = name;
+    nameEl.title = name;
+    card.querySelector('.result-meta .label-caps').textContent = caption;
+    const check = card.querySelector('.select-check');
+    check.checked = selected;
+    check.classList.toggle('checked', selected);
+    check.title = t('js.select_for_download_title');
+    card.classList.toggle('selected', selected);
+    const rm = card.querySelector('.btn-remove-img');
+    if (rm) rm.title = t('js.remove_img_title');
+    grid.appendChild(card); // reorder retained DOM; appendChild moves rather than reloads images
+  }
+
+  // Reordered retained nodes were appended; remove anything no longer in the visible set.
+  for (const child of Array.from(grid.children)) {
+    if (child.dataset.key && !wanted.has(child.dataset.key)) grid.removeChild(child);
+  }
+}
+
+let renderResultsQueued = false;
+function scheduleRenderResults() { // coalesce slider input bursts into one frame
+  if (renderResultsQueued) return;
+  renderResultsQueued = true;
+  const frame = globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
+  frame(() => { renderResultsQueued = false; renderResults(); });
 }
 
 // ---------------- downloads ------------------------------------------------------------------------

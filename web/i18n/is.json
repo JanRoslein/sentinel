@@ -46,6 +46,7 @@
   "search.text_query": "Textaspurning",
   "search.text_ph": "t.d. rauður sedán, inngangur að höfn",
   "search.ref_image": "Eða viðmiðamynd",
+  "search.results_breakdown": "{shown} sýndir · {matching} samsvarandi · {scanned} skönnuð",
   "search.results_label": "Niðurstöður (1–500)",
   "search.btn": "Leita",
   "search.score_cutoff": "Stigamörk",

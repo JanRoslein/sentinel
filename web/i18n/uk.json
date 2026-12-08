@@ -46,6 +46,7 @@
   "search.text_query": "Текстовий запит",
   "search.text_ph": "напр. червоний седан, вхід до порту",
   "search.ref_image": "Або референтне зображення",
+  "search.results_breakdown": "{shown} показано · {matching} відповідних · {scanned} проскановано",
   "search.results_label": "Результати (1–500)",
   "search.btn": "Шукати",
   "search.score_cutoff": "Поріг оцінки",
