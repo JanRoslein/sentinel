@@ -1,0 +1,19 @@
+# Offline image bundles — multi-GB tarballs produced by scripts/build-offline-images.sh/.bat
+dist/images/
+
+# Model weights (repo-local checkpoint, ~600 MB) and local runtime data
+weights/
+data/
+
+# Local secrets / environment
+.env
+.hermes/
+.idea/
+.pytest_cache/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
