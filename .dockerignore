@@ -1,0 +1,10 @@
+# Keep the build context small: never ship runtime data or git into images.
+# NOTE: weights/ is intentionally NOT ignored — all three embedder Dockerfiles bake the model
+# checkpoint into the image (COPY weights/ /models/) so offline machines need no host files.
+data/
+sentinel
+.git/
+.hermes/
+__pycache__/
+*.pyc
+.pytest_cache/

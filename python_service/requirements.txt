@@ -1,0 +1,8 @@
+fastapi==0.161.1
+numpy==2.4.6
+open_clip_torch==3.3.0
+pillow==13.0.0
+psycopg[binary]==3.3.6
+psycopg-pool==3.3.3
+pytest==9.1.1
+uvicorn==0.54.0

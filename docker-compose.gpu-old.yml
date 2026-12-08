@@ -1,0 +1,85 @@
+# Sentinel — standalone stack for NVIDIA GPUs of Maxwell (sm_50), Pascal (sm_60), Volta (sm_70)
+# through Hopper (sm_90), CUDA 12.6 wheels. For Turing-and-newer cards use docker-compose.gpu-new.yml
+# instead (CUDA 13 dropped pre-Turing arches, so the -new image cannot run on these GPUs); for
+# CPU-only hosts plain docker-compose.yml.
+# Self-contained: db + api + embedder are all defined here, so this single file works on its own —
+# no second compose file needed (the model checkpoint is baked into the embedder image).
+# On a host with an NVIDIA driver (R580.x runs all of CUDA 12.x) and the NVIDIA Container Toolkit
+# installed, run:
+#   docker compose -f docker-compose.gpu-old.yml up --build     # online: builds images from this repo
+# Offline: docker load -i dist/images/sentinel-offline-gpu-old.tar && docker compose -f docker-compose.gpu-old.yml up -d
+# Verify after startup with:
+#   curl -s localhost:8001/healthz    # expect "device":"cuda"
+services:
+  db:
+    # pgvector image: ships the `vector` extension prebuilt (the embedder creates it on
+    # startup, idempotently — safe for fresh and pre-existing volumes alike).
+    # keep in sync with docker-compose.yml
+    restart: unless-stopped   # auto-restart after a crash or host reboot
+    image: pgvector/pgvector:pg16
+    environment:
+      # DB credentials default to sentinel/sentinel; all three services read the same value
+      # so they stay in sync. To change them set POSTGRES_PASSWORD in .env BEFORE first up on
+      # an empty volume - afterwards a change requires `docker compose down -v` (wipes data).
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sentinel}
+      POSTGRES_DB: sentinel
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # no ports published — reachable only on the compose network as host `db`
+
+  embedder:
+    build:
+      context: .
+      dockerfile: Dockerfile.embedder.gpu-old
+    restart: unless-stopped   # a crashed uvicorn comes back in seconds; the API's retry logic rides it out
+    image: sentinel-embedder-gpu-old
+    environment:
+      MODEL_NAME: /models   # checkpoint baked into the image (see Dockerfile.embedder.gpu-old)
+      DATABASE_URL: postgres://sentinel:${POSTGRES_PASSWORD:-sentinel}@db:5432/sentinel?sslmode=disable
+      INFER_CONCURRENCY: "8"
+      INFER_QUEUE_TIMEOUT: "10"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8001:8001"   # exposed for debugging; the API talks to it on the internal network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  api:
+    # keep in sync with docker-compose.yml
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped   # auto-restart after a crash or host reboot
+    image: sentinel-api-cpu
+    environment:
+      PORT: "8080"
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      EMBEDDER_URL: http://embedder:8001
+      DATA_DIR: /data
+      DATABASE_URL: postgres://sentinel:${POSTGRES_PASSWORD:-sentinel}@db:5432/sentinel?sslmode=disable
+    volumes:
+      - sentinel-data:/data
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      embedder:
+        condition: service_started
+
+volumes:
+  sentinel-data:
+  pg-data:

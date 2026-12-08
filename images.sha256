@@ -1,0 +1,5 @@
+3601a59b00ae48f3450fe7691add3c56b5a28fded16bbebe9bd5913eb100f520  pgvector16.tar.gz
+ec713b25e8f17740a392638a9ed2ffc1fab370f940567bdfa64b612f92f428c0  sentinel-api-cpu.tar.gz
+82933c03f7c2a4ca273c4b28f65efacc922e1f80d8455de8020099db491ddb65  sentinel-embedder-cpu.tar.gz
+1345ad57b565dcbe5d6385803ba690a9545d67bda4550989ddf54719d5e99f4a  sentinel-embedder-gpu-new.tar.gz
+2701d08aa9af8ff8046bfc4ffe2054937de7113fb0efe5ab87bea2348692bd04  sentinel-embedder-gpu-old.tar.gz

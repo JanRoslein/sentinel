@@ -1,6 +1,14 @@
 # Offline image bundles — multi-GB tarballs produced by scripts/build-offline-images.sh/.bat
 dist/images/
 
+# Build artifacts (compiled Go binary, packaged Windows exe)
+sentinel
+dist/windows/
+
+# Local test images and working notes
+testimgs/
+progress.md
+
 # Model weights (repo-local checkpoint, ~600 MB) and local runtime data
 weights/
 data/

@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentinel</title>
+  <script>
+    // Apply the saved theme before first paint so there is no flash of the wrong mode.
+    try { document.documentElement.dataset.theme = localStorage.getItem('sentinel-theme') || 'light'; }
+    catch (e) { document.documentElement.dataset.theme = 'light'; }
+  </script>
+  <link rel="icon" type="image/png" href="/logo.png">
+  <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/css/sentinel.css">
+</head>
+<body>
+
+<!-- ======================= AUTH VIEW ======================= -->
+<div id="view-auth" class="auth-wrap d-none">
+  <div class="auth-lang">
+    <select id="lang-select-auth" class="form-select form-select-sm lang-select" aria-label="Language"></select>
+  </div>
+  <div class="card auth-card">
+    <div class="auth-split">
+      <div class="auth-band">
+        <img src="/logo.png" alt="" class="auth-logo">
+        <h2>SENTINEL</h2>
+        <p data-i18n="auth.tagline">Multimodal case search for evidence review.</p>
+        <p class="mono auth-footnote" data-i18n="auth.trusted">Internal network · trusted deployment</p>
+      </div>
+      <div class="auth-form-side">
+        <ul class="nav nav-tabs auth-tabs mb-3" role="tablist">
+          <li class="nav-item"><button class="nav-link active" id="tab-signin-btn" type="button" data-bs-toggle="tab" data-bs-target="#pane-login" data-i18n="auth.signin_tab">Sign in</button></li>
+          <li class="nav-item"><button class="nav-link" id="tab-register-btn" type="button" data-bs-toggle="tab" data-bs-target="#pane-register" data-i18n="auth.register_tab">Create account</button></li>
+        </ul>
+
+        <div class="tab-content">
+          <!-- login -->
+          <div class="tab-pane fade show active" id="pane-login">
+            <form id="form-login" novalidate>
+              <div class="mb-3">
+                <label class="label-caps form-label" for="login-id" data-i18n="auth.officer_id">Officer ID (6-digit personal ID)</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" id="login-id"
+                       class="form-control mono" autocomplete="username" required>
+              </div>
+              <div class="mb-3">
+                <label class="label-caps form-label" for="login-password" data-i18n="auth.password">Password</label>
+                <input type="password" id="login-password" class="form-control" autocomplete="current-password" required>
+              </div>
+              <button type="submit" class="btn btn-primary w-100" data-i18n="auth.signin_btn">Sign in</button>
+            </form>
+          </div>
+
+          <!-- registration (always available on this trusted network) -->
+          <div class="tab-pane fade" id="pane-register">
+            <form id="form-register" novalidate>
+              <p class="label-caps mb-3" data-i18n="auth.register_cta">Create your officer account</p>
+              <div class="mb-3">
+                <label class="label-caps form-label" for="reg-id" data-i18n="auth.officer_id">Officer ID (6-digit personal ID)</label>
+                <input type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" id="reg-id"
+                       class="form-control mono" required>
+              </div>
+              <div class="mb-3">
+                <label class="label-caps form-label" for="reg-name" data-i18n="auth.name">Name</label>
+                <input type="text" id="reg-name" class="form-control" autocomplete="name" required>
+              </div>
+              <div class="mb-3">
+                <label class="label-caps form-label" for="reg-password" data-i18n="auth.password_min8">Password (min 8 chars)</label>
+                <input type="password" id="reg-password" class="form-control" autocomplete="new-password" minlength="8" required>
+              </div>
+              <div class="mb-3">
+                <label class="label-caps form-label" for="reg-password2" data-i18n="auth.password_confirm">Confirm password</label>
+                <input type="password" id="reg-password2" class="form-control" autocomplete="new-password" minlength="8" required>
+              </div>
+              <button type="submit" class="btn btn-primary w-100" data-i18n="auth.create_account_btn">Create account</button>
+            </form>
+          </div>
+        </div>
+
+        <p id="auth-error" class="text-danger small mt-3 mb-0 d-none"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= APP VIEW ======================= -->
+<div id="view-app" class="d-none">
+  <nav class="navbar navbar-sentinel px-3">
+    <a class="navbar-brand mb-0 d-flex align-items-center gap-2" href="#">
+      <img src="/logo.png" alt="" width="26" height="26"><span class="brand-display">SENTINEL</span>
+    </a>
+    <div class="ms-auto d-flex align-items-center gap-3">
+      <select id="lang-select" class="form-select form-select-sm lang-select" aria-label="Language"></select>
+      <button id="theme-toggle" type="button" class="btn btn-sm btn-outline-light theme-btn" aria-label="Switch to dark mode">
+        <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <span id="nav-user" class="text-white small"></span>
+      <button id="btn-docs" class="btn btn-sm btn-outline-light" data-i18n="nav.docs">Docs</button>
+      <button id="btn-tokens" class="btn btn-sm btn-outline-light" data-i18n="nav.tokens">API tokens</button>
+      <button id="btn-admin" class="btn btn-sm btn-outline-light d-none" data-i18n="nav.officers">Officers</button>
+      <button id="btn-logout" class="btn btn-sm btn-outline-light" data-i18n="nav.signout">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="container-fluid px-4 py-3 app-main">
+    <div class="row g-3">
+
+      <!-- case list -->
+      <div class="col-lg-3 col-md-4">
+        <div class="card">
+          <div class="card-header d-flex align-items-center justify-content-between">
+            <span data-i18n="cases.title">Cases</span>
+            <button id="btn-new-case" class="btn btn-sm btn-primary" data-i18n-title="cases.new_case_title">+</button>
+          </div>
+          <ul id="case-list" class="list-group list-group-flush"></ul>
+        </div>
+      </div>
+
+      <!-- workspace -->
+      <div class="col-lg-9 col-md-8">
+        <div id="workspace-empty" class="card d-none">
+          <div class="card-body text-center py-5 text-muted-sentinel">
+            <p class="label-caps mb-2" data-i18n="empty.no_case">No case selected</p>
+            <p data-i18n="empty.select_hint">Select a case on the left, or create one to begin indexing.</p>
+          </div>
+        </div>
+
+        <div id="workspace" class="d-none">
+          <div class="card mb-3">
+            <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+              <span><span id="ws-case-name"></span>
+                <span id="ws-role-badge" class="badge ms-2"></span></span>
+              <div class="d-flex gap-2">
+                <button id="btn-share" class="btn btn-sm btn-outline-primary d-none">Share</button>
+                <button id="btn-delete-case" class="btn btn-sm btn-danger d-none">Delete case</button>
+              </div>
+            </div>
+
+            <ul class="nav nav-tabs px-3 pt-2" role="tablist">
+              <li class="nav-item"><button class="nav-link active" data-tab="index" id="tab-btn-index" data-i18n="tabs.indexing">Indexing</button></li>
+              <li class="nav-item"><button class="nav-link" data-tab="search" id="tab-btn-search" data-i18n="tabs.search">Search</button></li>
+            </ul>
+
+            <!-- INDEXING TAB -->
+            <div id="tab-index" class="card-body">
+              <p class="label-caps mb-2" data-i18n="index.add_images">Add images to this case</p>
+              <div id="dropzone" class="dropzone mb-3">
+                <p class="mb-1 fw-semibold" data-i18n="index.drop_hint">Drag &amp; drop images here (or a folder)</p>
+                <p class="small mb-2" data-i18n="index.formats">JPG, PNG, WEBP, BMP or TIFF — up to 20&nbsp;MiB each</p>
+                <input type="file" id="file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*" multiple class="d-none">
+                <button type="button" id="btn-browse" class="btn btn-sm btn-outline-primary" data-i18n="index.browse">Browse files</button>
+              </div>
+              <!-- Aggregate batch status only (no per-file rows): loaded count, failed count, progress bar -->
+              <div id="upload-progress" class="d-none mb-2">
+                <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+                  <span id="upload-progress-label" class="label-caps"></span>
+                  <button type="button" id="btn-cancel-batch" class="btn btn-sm btn-outline-danger py-0" data-i18n="index.cancel">Cancel</button>
+                </div>
+                <div class="progress progress-thin"><div id="upload-progress-bar" class="progress-bar" role="progressbar" style="width: 0%"></div></div>
+                <div class="d-flex gap-4 small mono mt-1">
+                  <span id="upload-loaded-count" class="text-success"></span>
+                  <span id="upload-failed-count" class="text-danger d-none"></span>
+                </div>
+                <!-- Which files failed/were skipped and why — expandable, only visible when non-empty -->
+                <details id="upload-failed-details" class="d-none mt-2">
+                  <summary id="upload-failed-summary" class="small text-danger label-caps cursor-pointer"></summary>
+                  <ul id="upload-failed-list" class="small mono mb-0 mt-1 ps-3"></ul>
+                </details>
+              </div>
+            </div>
+
+            <!-- SEARCH TAB -->
+            <div id="tab-search" class="card-body d-none">
+              <p class="label-caps mb-2" data-i18n="search.title">Search this case</p>
+              <form id="search-form" class="row g-2 align-items-end mb-3">
+                <div class="col-md-5">
+                  <label class="label-caps form-label" for="q-text" data-i18n="search.text_query">Text query</label>
+                  <input type="text" id="q-text" class="form-control" data-i18n-ph="search.text_ph" placeholder="e.g. red sedan, harbor entrance">
+                </div>
+                <div class="col-md-4">
+                  <label class="label-caps form-label" for="q-image" data-i18n="search.ref_image">Or reference image</label>
+                  <input type="file" id="q-image" accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*" class="form-control">
+                </div>
+                <div class="col-md-2">
+                  <label class="label-caps form-label" for="k-input" data-i18n="search.results_label">Results (1–500)</label>
+                  <input type="number" id="k-input" class="form-control mono" min="1" max="500" value="50">
+                </div>
+                <div class="col-md-1 d-grid">
+                  <button type="submit" class="btn btn-primary" data-i18n="search.btn">Search</button>
+                </div>
+                <div class="col-12 d-grid mt-2">
+                  <button type="button" id="btn-search-multi" class="btn btn-outline-primary w-100" data-i18n="search.btn_multi">Search selected cases</button>
+                </div>
+              </form>
+
+              <div id="search-controls" class="d-none mb-3">
+                <div class="row g-2 align-items-center">
+                  <div class="col-md-5">
+                    <label class="label-caps form-label d-flex justify-content-between">
+                      <span data-i18n="search.score_cutoff">Score cutoff</span> <span id="cutoff-val" class="mono"></span>
+                    </label>
+                    <input type="range" id="cutoff-slider" class="form-range" min="0" max="1" step="0.01" value="0">
+                  </div>
+                  <div class="col-md-3">
+                    <select id="view-mode" class="form-select form-select-sm">
+                      <option value="top" data-i18n="search.top_n">Top N (highest scores)</option>
+                      <option value="bottom" data-i18n="search.bottom_n">Bottom N (lowest — false-positive review)</option>
+                    </select>
+                  </div>
+                  <div class="col-md-4 text-md-end">
+                    <button id="btn-download-cutoff" class="btn btn-sm btn-tertiary me-1" data-i18n="search.download_ge">Download ≥ cutoff</button>
+                    <button id="btn-download-selected" class="btn btn-sm btn-primary" data-i18n="search.download_selected">Download selected</button>
+                  </div>
+                </div>
+              </div>
+
+              <p id="search-status" class="small text-muted-sentinel mb-2"></p>
+              <div id="results-grid" class="result-grid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ======================= DOCS VIEW (API for external pipelines) ======================= -->
+<div id="view-docs" class="d-none">
+  <nav class="navbar navbar-sentinel px-3">
+    <a class="navbar-brand mb-0 d-flex align-items-center gap-2" href="#">
+      <img src="/logo.png" alt="" width="26" height="26"><span class="brand-display">SENTINEL</span>
+    </a>
+    <div class="ms-auto d-flex align-items-center gap-3">
+      <button id="btn-docs-back" class="btn btn-sm btn-outline-light">Back to app</button>
+    </div>
+  </nav>
+
+  <main class="container-fluid px-4 py-4 app-main docs-main">
+    <h1 class="mb-2">API for external pipelines</h1>
+    <p class="text-muted-sentinel mb-4">Embed images, index them and run similarity searches from your own scripts — no browser session required.</p>
+
+    <div class="card mb-4">
+      <div class="card-header">Authentication</div>
+      <div class="card-body">
+        <ol class="mb-3">
+          <li>Create a token: top-right → <strong>API tokens</strong> → name it (e.g. <span class="mono">ingest-pipeline</span>) → Create.</li>
+          <li>Copy the raw value immediately — it is shown exactly once and only its hash is stored server-side.</li>
+          <li>Send it on every request: <span class="mono">Authorization: Bearer &lt;token&gt;</span></li>
+        </ol>
+        <p class="small text-muted-sentinel mb-0">Bearer requests are exempt from CSRF. A token acts with the full case permissions of its owner (owner on their own cases, granted roles elsewhere). Revoke a token any time — it stops working immediately.</p>
+      </div>
+    </div>
+
+    <div class="card mb-4">
+      <div class="card-header">Endpoints</div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+          <tbody class="mono small">
+            <tr><td>POST</td><td>/api/v1/cases</td><td>Create case — JSON {"name"} → 201 {"case": {"id", ...}}</td></tr>
+            <tr><td>GET</td><td>/api/v1/cases</td><td>List cases you can access (with image counts)</td></tr>
+            <tr><td>DELETE</td><td>/api/v1/cases/{case_id}</td><td>Delete case + index + files (owner only)</td></tr>
+            <tr><td>POST</td><td>/api/v1/cases/{case_id}/index</td><td>Index one image — multipart "file" (+ optional "caption"). Synchronous: 201 {"id", "filename", "original_name", "caption"} when the vector is stored. jpg/jpeg/png/webp/bmp/tiff, ≤ 64 MiB; the file's content must match its extension (a renamed .exe is rejected with 400).</td></tr>
+            <tr><td>GET</td><td>/api/v1/cases/{case_id}/images</td><td>List indexed images (id, filename = stored name, original_name = uploaded name — use it for display/export, caption)</td></tr>
+            <tr><td>GET</td><td>/api/v1/cases/{case_id}/index/progress</td><td>Indexing progress — {"indexed": N} = how many images are currently indexed in this case. Poll it while a batch is running.</td></tr>
+            <tr><td>GET</td><td>/api/v1/cases/{case_id}/search/text?q=...&amp;k=N</td><td>Text search → {"results": [{"id", "score", "caption"}]} sorted by score desc. k: 1–500.</td></tr>
+            <tr><td>POST</td><td>/api/v1/cases/{case_id}/search/image</td><td>Image search — multipart "file" + form field "k". Any decodable image (jpg/png/webp/bmp/tiff); non-image content is rejected with 400. Same response shape.</td></tr>
+            <tr><td>GET</td><td>/api/v1/cases/{case_id}/images/{image_id}/file</td><td>Raw image bytes (JPEG/PNG/...)</td></tr>
+            <tr><td>POST</td><td>/api/v1/cases/{case_id}/download</td><td>ZIP export — JSON {"image_ids": [...]} → application/zip. Max 5000 images. Entries are named by the original upload filename (duplicates get a " (2)" suffix, case-insensitively); legacy images fall back to their stored UUID-based name.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card mb-4">
+      <div class="card-header">Python example (requests)</div>
+      <div class="card-body">
+<pre class="docs-code">import requests
+
+BASE  = "http://sentinel-host:8080"   # your deployment's host/port
+TOKEN = "&lt;paste token&gt;"               # Sentinel → API tokens
+H     = {"Authorization": f"Bearer {TOKEN}"}
+
+# 1. Create a case (or reuse one via GET /api/v1/cases)
+case_id = requests.post(f"{BASE}/api/v1/cases", headers=H,
+                        json={"name": "ingest-2026-10-24"}).json()["case"]["id"]
+
+# 2. Index images — one synchronous request per image (caption optional)
+with open("evidence_001.jpg", "rb") as f:
+    r = requests.post(f"{BASE}/api/v1/cases/{case_id}/index", headers=H,
+                      files={"file": ("evidence_001.jpg", f)},
+                      data={"caption": "harbor entrance"})
+r.raise_for_status()          # -> {"id": "&lt;image id&gt;", ...}
+
+# 3. Text search (k = max results, 1..500)
+hits = requests.get(f"{BASE}/api/v1/cases/{case_id}/search/text", headers=H,
+                    params={"q": "red sedan near harbor", "k": 20}).json()["results"]
+for h in hits:
+    print(h["score"], h["id"], h["caption"])
+
+# 4. Image search with a reference photo
+with open("suspect_photo.jpg", "rb") as f:
+    hits = requests.post(f"{BASE}/api/v1/cases/{case_id}/search/image", headers=H,
+                         files={"file": ("ref.jpg", f)}, data={"k": "20"}).json()["results"]
+
+# 5. Fetch a hit's bytes / export a selection as ZIP
+img = requests.get(f"{BASE}/api/v1/cases/{case_id}/images/{hits[0]['id']}/file", headers=H)
+open("top_hit.jpg", "wb").write(img.content)
+
+zip_bytes = requests.post(f"{BASE}/api/v1/cases/{case_id}/download",
+                          headers=H, json={"image_ids": [h["id"] for h in hits[:50]]})
+open("selection.zip", "wb").write(zip_bytes.content)</pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Notes</div>
+      <ul class="list-unstyled card-body mb-0 small text-muted-sentinel">
+        <li><strong>Scores</strong> are cosine similarity in [−1, 1]; embeddings are L2-normalized so real matches typically land in ~[0.3, 1.0]. A self-match scores 1.0.</li>
+        <li><strong>503 + Retry-After:</strong> the server sheds load when the embedding model is saturated — retry with backoff (the header tells you how long to wait).</li>
+        <li><strong>Limits:</strong> 64 MiB per image, k ≤ 500, ZIP export ≤ 5000 images.</li>
+        <li><strong>Errors</strong> are JSON: {"error": "..."}. 401 = bad/revoked token, 403 = no access to that case, 404 = unknown id.</li>
+      </ul>
+    </div>
+  </main>
+</div>
+
+<!-- ======================= SHARE MODAL (owner) ======================= -->
+<div class="modal fade" id="share-modal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header modal-header-dark">
+        <h5 class="modal-title label-caps modal-title-caps" data-i18n="share.title">Case access</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="grant-form" class="row g-2 align-items-end mb-4">
+          <div class="col-md-4">
+            <label class="label-caps form-label" for="grant-user" data-i18n="share.officer_id">Officer ID</label>
+            <input type="text" inputmode="numeric" maxlength="6" id="grant-user" class="form-control mono">
+          </div>
+          <div class="col-md-4">
+            <label class="label-caps form-label" for="grant-group" data-i18n="share.or_group">Or group</label>
+            <select id="grant-group" class="form-select"><option value="">— none —</option></select>
+          </div>
+          <div class="col-md-2">
+            <label class="label-caps form-label" for="grant-role" data-i18n="share.role">Role</label>
+            <select id="grant-role" class="form-select">
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+            </select>
+          </div>
+          <div class="col-md-2 d-grid"><button type="submit" class="btn btn-primary" data-i18n="share.grant_btn">Grant</button></div>
+        </form>
+
+        <p class="label-caps mb-1" data-i18n="share.individual">Individual access</p>
+        <ul id="member-list" class="list-group mb-4"></ul>
+
+        <p class="label-caps mb-1" data-i18n="share.group_shares">Group shares</p>
+        <ul id="share-list" class="list-group mb-4"></ul>
+
+        <hr>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span class="label-caps" data-i18n="share.your_groups">Groups (you are a member)</span>
+          <form id="group-form" class="d-flex gap-2">
+            <input type="text" id="new-group-name" class="form-control form-control-sm group-name-input" data-i18n-ph="share.new_group_ph" placeholder="New group name">
+            <button type="submit" class="btn btn-sm btn-outline-primary" data-i18n="share.create_btn">Create</button>
+          </form>
+        </div>
+        <ul id="group-list" class="list-group mt-2"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= ADMIN MODAL (officer provisioning) ======================= -->
+<div class="modal fade" id="admin-modal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header modal-header-ink">
+        <h5 class="modal-title label-caps modal-title-caps" data-i18n="admin.title">Officer accounts</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <!-- system overview (admin only) -->
+        <div id="admin-stats" class="row g-2 mb-4">
+          <div class="col-6 col-md-3"><div class="stat-card"><span class="stat-num mono" id="stat-users">–</span><span class="stat-label label-caps" data-i18n="admin.stat_users">Users (admins)</span></div></div>
+          <div class="col-6 col-md-3"><div class="stat-card"><span class="stat-num mono" id="stat-cases">–</span><span class="stat-label label-caps" data-i18n="admin.stat_cases">Cases</span></div></div>
+          <div class="col-6 col-md-3"><div class="stat-card"><span class="stat-num mono" id="stat-images">–</span><span class="stat-label label-caps" data-i18n="admin.stat_images">Indexed images</span></div></div>
+          <div class="col-6 col-md-3"><div class="stat-card"><span class="stat-num mono" id="stat-disk">–</span><span class="stat-label label-caps" data-i18n="admin.stat_disk">Disk usage</span></div></div>
+        </div>
+        <form id="user-form" class="row g-2 align-items-end mb-4">
+          <div class="col-md-3">
+            <label class="label-caps form-label" for="new-user-id" data-i18n="admin.officer_id">Officer ID</label>
+            <input type="text" inputmode="numeric" maxlength="6" id="new-user-id" class="form-control mono">
+          </div>
+          <div class="col-md-3">
+            <label class="label-caps form-label" for="new-user-name" data-i18n="admin.name">Name</label>
+            <input type="text" id="new-user-name" class="form-control">
+          </div>
+          <div class="col-md-2">
+            <label class="label-caps form-label" for="new-user-pass" data-i18n="admin.password_min8">Password (min 8)</label>
+            <input type="password" id="new-user-pass" class="form-control" minlength="8">
+          </div>
+          <div class="col-md-2">
+            <label class="label-caps form-label" for="new-user-pass2" data-i18n="admin.password_confirm">Confirm password</label>
+            <input type="password" id="new-user-pass2" class="form-control" minlength="8">
+          </div>
+          <div class="col-md-2 d-grid"><button type="submit" class="btn btn-primary" data-i18n="admin.create_btn">Create</button></div>
+        </form>
+        <ul id="user-list" class="list-group"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= API TOKENS MODAL (external pipelines) ======================= -->
+<div class="modal fade" id="tokens-modal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header modal-header-dark">
+        <h5 class="modal-title label-caps modal-title-caps" data-i18n="tokens.title">API tokens</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted-sentinel mb-3"><span data-i18n="tokens.intro_a">Tokens authenticate external pipelines (e.g. a Python ingest job) via the
+          <span class="mono">Authorization: Bearer &lt;token&gt;</span> header — no CSRF needed. The raw value is shown only once.</span></p>
+        <form id="token-form" class="row g-2 align-items-end mb-4">
+          <div class="col-md-8">
+            <label class="label-caps form-label" for="new-token-name" data-i18n="tokens.name_label">Token name</label>
+            <input type="text" id="new-token-name" class="form-control" data-i18n-ph="tokens.name_ph" placeholder="e.g. ingest-pipeline" required>
+          </div>
+          <div class="col-md-4 d-grid"><button type="submit" class="btn btn-primary" data-i18n="tokens.create_btn">Create token</button></div>
+        </form>
+
+        <div id="token-reveal" class="d-none mb-4">
+          <p class="label-caps mb-1" data-i18n="tokens.reveal_note">New token — copy it now, it will not be shown again</p>
+          <div class="input-group">
+            <input type="text" id="token-reveal-value" class="form-control mono" readonly>
+            <button type="button" id="btn-copy-token" class="btn btn-outline-primary" data-i18n="tokens.copy">Copy</button>
+          </div>
+        </div>
+
+        <p class="label-caps mb-1" data-i18n="tokens.your_tokens">Your tokens</p>
+        <ul id="token-list" class="list-group"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= LIGHTBOX ======================= -->
+<div id="lightbox" class="lightbox-backdrop">
+  <button type="button" class="btn btn-close btn-close-white position-absolute top-0 end-0 m-3" id="lb-close"></button>
+  <div class="lightbox-stage">
+    <button type="button" class="lightbox-nav lightbox-prev" id="lb-prev">&#8249;</button>
+    <img id="lb-img" alt="">
+    <button type="button" class="lightbox-nav lightbox-next" id="lb-next">&#8250;</button>
+    <div class="lightbox-bar">
+      <span><span id="lb-filename"></span></span>
+      <span class="mono"><span id="lb-score"></span></span>
+      <span id="lb-caption" class="text-muted-sentinel"></span>
+      <button type="button" class="btn-lb-save" id="btn-lb-save" data-i18n-title="js.save_img_title">&#11015;</button>
+    </div>
+  </div>
+</div>
+
+<!-- active uploads dock: progress for EVERY case with a running batch, wherever you are -->
+<div id="uploads-dock" class="card uploads-dock d-none">
+  <div class="card-header py-1 px-3 d-flex justify-content-between align-items-center">
+    <span data-i18n="dock.title">Active uploads</span>
+  </div>
+  <div id="uploads-dock-list" class="px-3 py-2"></div>
+</div>
+
+<!-- toasts -->
+<div class="position-fixed bottom-0 end-0 p-3" id="toasts"></div>
+
+<script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Sentinel API: Go + Gin, PostgreSQL (pgx/v5 stdlib — pure Go, no CGO), embedded web frontend.
+FROM golang:1.27 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/sentinel . \
+    && mkdir -p /datadir && touch /datadir/.keep && chown 65532:65532 /datadir
+
+# Static binary on scratch: no shell, no libc. The web UI is embedded via go:embed.
+FROM scratch
+COPY --from=build /out/sentinel /sentinel
+# Seed the shared data volume with a directory owned by the runtime user (uid 65532):
+# an empty named volume takes its ownership from whichever image mounts it first, and
+# the API must be able to mkdir under /data.
+COPY --from=build --chown=65532:65532 /datadir/ /data/
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/sentinel"]

@@ -1,0 +1,32 @@
+# Sentinel embedder (GPU — NEW cards): identical code and deps to the CPU image, but torch/torchvision
+# are CUDA 13.0 wheels — kernels for Turing (sm_75) through Blackwell (sm_120).
+# Why this split exists (hard constraint, not preference):
+#   - CUDA 13 dropped Maxwell/Pascal/Volta (CC < 7.5), so cu130 wheels can never run on those cards;
+#     pre-Turing GPUs need Dockerfile.embedder.gpu-old (CUDA 12.6 — the last PyTorch release, 2.14.x,
+#     that still ships kernels for them).
+#   - Driver branch R580 is CUDA 13.0's corresponding driver branch AND runs all of CUDA 12.x, so one
+#     driver serves both images; pick the image by card era (nvidia-smi → compute capability).
+# All three embedder images share ONE torch version (2.14.1) — only the wheel variant differs.
+# The pip wheel bundles its own CUDA runtime + cuDNN as nvidia-* deps — no system toolkit or
+# nvidia/cuda base image needed; the host only needs an NVIDIA driver plus the NVIDIA Container Toolkit.
+FROM python:3.11-slim
+WORKDIR /app
+ENV PIP_NO_CACHE_DIR=1 \
+    PYTHONUNBUFFERED=1
+
+COPY python_service/requirements.txt .
+RUN pip install --extra-index-url https://download.pytorch.org/whl/cu130 \
+        "torch==2.14.1+cu130" "torchvision==0.29.1+cu130" \
+    && pip install -r requirements.txt
+
+COPY python_service/ ./
+
+# Model checkpoint is baked into the image (repo-local weights — no HF download at runtime and no
+# bind mount on the host, so offline machines only need the image tar).
+COPY weights/ /models/
+ENV MODEL_NAME=/models \
+    DATABASE_URL=postgres://sentinel:sentinel@db:5432/sentinel?sslmode=disable \
+    INFER_CONCURRENCY=8 \
+    INFER_QUEUE_TIMEOUT=10
+EXPOSE 8001
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001"]

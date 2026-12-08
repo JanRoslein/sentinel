@@ -1,0 +1,72 @@
+# Sentinel: Go API (auth, cases, files) + Python embedder (OpenCLIP ViT-B/32 + per-case search on
+# pgvector) + PostgreSQL with the vector extension (system of record AND vector store).
+# The API owns the `sentinel-data` volume at /data (<data>/cases/<id>/images/); the
+# embedder is stateless — its vectors live in Postgres, and the model checkpoint is baked into
+# the embedder image (no host weights dir needed). Set POSTGRES_PASSWORD in .env before first up.
+services:
+  db:
+    # pgvector image: ships the `vector` extension prebuilt (the embedder creates it on
+    # startup, idempotently — safe for fresh and pre-existing volumes alike).
+    restart: unless-stopped   # auto-restart after a crash or host reboot
+    image: pgvector/pgvector:pg16
+    environment:
+      # DATABASE_URLs bake in sentinel:sentinel, and Postgres only applies POSTGRES_PASSWORD
+      # when initializing an EMPTY data directory — a .env override would desync the two on
+      # any pre-existing volume. To change them: docker compose down -v (wipes all data).
+      # DB credentials default to sentinel/sentinel; all three services read the same value
+      # so they stay in sync. To change them set POSTGRES_PASSWORD in .env BEFORE first up on
+      # an empty volume - afterwards a change requires `docker compose down -v` (wipes data).
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sentinel}
+      POSTGRES_DB: sentinel
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # no ports published — reachable only on the compose network as host `db`
+
+  embedder:
+    build:
+      context: .
+      dockerfile: Dockerfile.embedder
+    restart: unless-stopped   # a crashed uvicorn comes back in seconds; the API's retry logic rides it out
+    image: sentinel-embedder-cpu
+    environment:
+      MODEL_NAME: /models
+      DATABASE_URL: postgres://sentinel:${POSTGRES_PASSWORD:-sentinel}@db:5432/sentinel?sslmode=disable
+      INFER_CONCURRENCY: "8"
+      INFER_QUEUE_TIMEOUT: "10"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8001:8001"   # exposed for debugging; the API talks to it on the internal network
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped   # auto-restart after a crash or host reboot
+    image: sentinel-api-cpu
+    environment:
+      PORT: "8080"
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      EMBEDDER_URL: http://embedder:8001
+      DATA_DIR: /data
+      DATABASE_URL: postgres://sentinel:${POSTGRES_PASSWORD:-sentinel}@db:5432/sentinel?sslmode=disable
+    volumes:
+      - sentinel-data:/data
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      embedder:
+        condition: service_started
+
+volumes:
+  sentinel-data:
+  pg-data:

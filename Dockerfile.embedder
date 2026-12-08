@@ -1,0 +1,27 @@
+# Sentinel embedder: FastAPI + OpenCLIP ViT-B/32 (CPU) + pgvector-backed per-case search.
+FROM python:3.11-slim
+WORKDIR /app
+ENV PIP_NO_CACHE_DIR=1 \
+    PYTHONUNBUFFERED=1
+
+COPY python_service/requirements.txt .
+# torch/torchvision are pinned per build variant, not in requirements.txt: their local-version
+# tags (+cpu / +cu126 / +cu130) only exist on PyTorch's own index. All three embedder images
+# share ONE torch version (2.14.1) so CPU and GPU deployments run identical library code — see
+# Dockerfile.embedder.gpu-old / .gpu-new for why the CUDA 12.6 vs 13.0 wheels are split by era.
+RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+        "torch==2.14.1+cpu" "torchvision==0.29.1+cpu" \
+    && pip install -r requirements.txt
+
+COPY python_service/ ./
+
+# Model checkpoint is baked into the image (repo-local weights — no HF download at runtime and no
+# bind mount on the host, so offline machines only need the image tar). The service itself stays
+# stateless: vectors live in Postgres, so there is still no data volume to mount.
+COPY weights/ /models/
+ENV MODEL_NAME=/models \
+    DATABASE_URL=postgres://sentinel:sentinel@db:5432/sentinel?sslmode=disable \
+    INFER_CONCURRENCY=8 \
+    INFER_QUEUE_TIMEOUT=10
+EXPOSE 8001
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001"]
