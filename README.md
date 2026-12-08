@@ -165,6 +165,7 @@ internal deployments leave it unset (the default).
 ## Tests
 
 ```bash
+node --test scripts/test_frontend.mjs                                        # SPA concurrency / progress / error checks
 $HOME/miniconda3/envs/clip_api/bin/python -m pytest python_service/tests -q   # app + embedder (no PG needed)
 scripts/test_db.sh go test ./... -race                                        # Go suites vs throwaway PG
 # the pgvector store tests need SENTINEL_TEST_DSN — run the full Python suite through the same helper:

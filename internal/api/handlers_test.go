@@ -993,7 +993,7 @@ func TestSearchImageRejectsGarbage(t *testing.T) {
 		t.Fatalf("garbage search: status = %d body = %s", wres.Code, wres.Body.String())
 	}
 	// real content still works — stateless search accepts any decodable type (no extension requirement)
-	wres = e.multipart("/api/v1/cases/"+caseID+"/search/image", ownerC, ownerS, map[string]string{"k": "5"}, tinyPNG(t), "")
+	wres = e.multipart("/api/v1/cases/"+caseID+"/search/image", ownerC, ownerS, map[string]string{"k": "5"}, tinyPNG(t), "query")
 	if wres.Code != http.StatusOK {
 		t.Fatalf("png search: status = %d body = %s", wres.Code, wres.Body.String())
 	}
@@ -1440,6 +1440,65 @@ func TestExportImageCutoffZipsAllAboveThreshold(t *testing.T) {
 			names = append(names, f.Name)
 		}
 		t.Fatalf("zip entries = %v, want [b.png]", names)
+	}
+}
+
+func TestSearchFullPoolScope(t *testing.T) {
+	fake := &fakeEmbedder{results: map[string][]embed.Result{}}
+	e := newEnv(t, fake)
+	ownerC, ownerS := e.loginAs("100001", "Owner", true)
+	caseID := e.createCase(ownerC, ownerS)
+
+	for _, name := range []string{"one.png", "two.png", "three.png"} {
+		wres := e.multipart("/api/v1/cases/"+caseID+"/index", ownerC, ownerS, nil, tinyPNG(t), name)
+		if wres.Code != http.StatusCreated {
+			t.Fatalf("index %s: %d %s", name, wres.Code, wres.Body.String())
+		}
+	}
+
+	// Fake results are intentionally not reduced here by score; SearchText returns only k.
+	// Scope=all must request enough results to cover every indexed image.
+	fake.mu.Lock()
+	fake.results[caseID] = []embed.Result{
+		{ID: "low", Score: 0.1}, {ID: "high", Score: 0.9}, {ID: "middle", Score: 0.5},
+	}
+	fake.ks = nil
+	fake.mu.Unlock()
+
+	wres := e.do(http.MethodGet, "/api/v1/cases/"+caseID+"/search/text?q=cat&k=1&scope=all", ownerC, "", nil, "")
+	if wres.Code != http.StatusOK {
+		t.Fatalf("full-pool search: %d %s", wres.Code, wres.Body.String())
+	}
+	var got struct {
+		Results []embed.Result `json:"results"`
+	}
+	if err := json.Unmarshal(wres.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got.Results) != 3 {
+		t.Fatalf("full-pool results = %d, want all 3 for client Top/Bottom selection: %s", len(got.Results), wres.Body.String())
+	}
+
+	fake.mu.Lock()
+	ks := append([]int(nil), fake.ks...)
+	fake.mu.Unlock()
+	if len(ks) != 1 || ks[0] != 3 {
+		t.Fatalf("embedder ks = %v, want [3] rather than output k=1 or legacy top-k=1", ks)
+	}
+
+	// Legacy callers without scope=all retain server-side top-k retrieval.
+	fake.mu.Lock()
+	fake.ks = nil
+	fake.mu.Unlock()
+	wres = e.do(http.MethodGet, "/api/v1/cases/"+caseID+"/search/text?q=cat&k=1", ownerC, "", nil, "")
+	if wres.Code != http.StatusOK {
+		t.Fatalf("legacy search: %d %s", wres.Code, wres.Body.String())
+	}
+	fake.mu.Lock()
+	ks = append([]int(nil), fake.ks...)
+	fake.mu.Unlock()
+	if len(ks) != 1 || ks[0] != 1 {
+		t.Fatalf("legacy embedder ks = %v, want [1]", ks)
 	}
 }
 

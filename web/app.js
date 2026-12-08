@@ -121,6 +121,7 @@ async function api(path, { method = 'GET', body, form } = {}) {
 // Rejections carry .status (HTTP code) and, on 503, .retryAfter (seconds from the header),
 // so callers can implement the documented "retry after Retry-After" backpressure contract.
 const activeUploads = new Set(); // in-flight XHRs — aborted together when a batch is cancelled
+const UPLOAD_TIMEOUT_MS = 120000; // bound a stalled connection so one image cannot hold a worker forever
 
 function uploadWithProgress(path, form, onProgress, regSet) {
   const set = regSet || activeUploads;
@@ -133,19 +134,31 @@ function uploadWithProgress(path, form, onProgress, regSet) {
       if (retryAfter != null) e.retryAfter = retryAfter;
       reject(e);
     };
-    xhr.open('POST', path);
-    xhr.setRequestHeader('X-CSRF-Token', state.csrf);
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
-    xhr.onload = () => {
-      set.delete(xhr);
-      let d = {};
-      try { d = JSON.parse(xhr.responseText || '{}'); } catch { /* ignore */ }
-      if (xhr.status >= 200 && xhr.status < 300) resolve(d);
-      else fail(d.error || `HTTP ${xhr.status}`, xhr.status, parseRetryAfter(xhr.getResponseHeader('Retry-After')));
-    };
-    xhr.onerror = () => { set.delete(xhr); fail('network error'); };
-    xhr.onabort = () => { set.delete(xhr); fail('cancelled'); };
-    xhr.send(form);
+    try {
+      xhr.open('POST', path);
+      xhr.timeout = UPLOAD_TIMEOUT_MS; // reject + free this worker; other queued images can continue
+      xhr.setRequestHeader('X-CSRF-Token', state.csrf);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          const p = e.total ? e.loaded / e.total : 1;
+          onProgress(Math.min(1, Math.max(0, p)));
+        }
+      };
+      xhr.onload = () => {
+        set.delete(xhr);
+        let d = {};
+        try { d = JSON.parse(xhr.responseText || '{}'); } catch { /* ignore */ }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(d);
+        else fail(d.error || `HTTP ${xhr.status}`, xhr.status, parseRetryAfter(xhr.getResponseHeader('Retry-After')));
+      };
+      xhr.onerror = () => { set.delete(xhr); fail('network error'); };
+      xhr.onabort = () => { set.delete(xhr); fail('cancelled'); };
+      xhr.ontimeout = () => { set.delete(xhr); fail('request timed out'); };
+      xhr.send(form);
+    } catch (err) {
+      set.delete(xhr); // synchronous open/send/setup failure — no event will clean up
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }
 
@@ -396,6 +409,7 @@ $('#file-input').addEventListener('change', (e) => { enqueueFiles(Array.from(e.t
 dz.addEventListener('drop', async (e) => {
   e.preventDefault();
   dz.classList.remove('dragover');
+  const caseId = state.currentCase; // folder scans are async; don't retarget a later case switch
   const files = [];
   // folder support: walk DataTransferItem entries when present, else plain file list
   if (e.dataTransfer.items && e.dataTransfer.items.length && e.dataTransfer.items[0].webkitGetAsEntry) {
@@ -407,7 +421,7 @@ dz.addEventListener('drop', async (e) => {
   } else {
     files.push(...Array.from(e.dataTransfer.files));
   }
-  enqueueFiles(files); // classification (image ext + size) happens inside, so skips are recorded too
+  enqueueFiles(files, caseId); // classification happens inside; target the case at drop time
 });
 
 async function walkEntry(entry, path, out) {
@@ -426,10 +440,10 @@ async function walkEntry(entry, path, out) {
   }
 }
 
-// The UI never lists individual files of a dropped batch — only how many were loaded, how
-// many failed, and a progress bar driven by the server-side indexed count (polled while the
-// batch runs). Uploads go through a small worker pool so a 500-file drop doesn't open 500
-// parallel connections; transient upstream errors (502/503) are retried per Retry-After.
+// The UI never lists individual files of a dropped batch — only how many are ready/loaded,
+// how many failed, and a progress bar driven by server-side indexed count once the user has
+// explicitly started the batch. Uploads go through a small worker pool so a 500-file drop
+// doesn't open 500 parallel connections; transient 502/503 errors are retried per Retry-After.
 //
 // MULTIPLE CASES AT ONCE: batches live in a Map keyed by case id, so dropping files into
 // case A, switching to case B and dropping more keeps BOTH queues running — switching cases
@@ -445,6 +459,7 @@ const FAILED_LIST_CAP = 200;    // entries kept per batch's failure list (older 
 
 const batches = new Map(); // caseId -> batch object (getBatch); several cases may upload concurrently
 let pollTimer = null;      // single setInterval covering every unfinished batch
+let progressRequestInFlight = false; // never overlap slow progress responses on the 1s timer
 
 function newBatch(caseId) {
   return {
@@ -454,19 +469,23 @@ function newBatch(caseId) {
     failed: 0,           // uploads that failed after retries + files skipped at enqueue time
     failedList: [],      // {name, reason} for every failure/skip — rendered under the progress bar
     failedOverflow: 0,   // failures beyond FAILED_LIST_CAP (rendered as "+N more")
-    baseline: null,      // server-side indexed count captured at batch start (delta = this batch)
+    uploadSent: 0,       // images whose complete request body was sent in at least one attempt
+    baseline: null,      // server-side indexed count when the batch was created (delta = this batch)
     serverIndexed: null, // latest polled indexed count for the case
-    pendingFiles: [],    // {file, retries} queued but not started
+    pendingFiles: [],    // {file, retries} staged or queued but not started
     inFlight: 0,         // uploads currently running (incl. ones waiting out a Retry-After)
+    inFlightItems: new Set(), // per-image upload progress; XHRs themselves live in xhrs
     xhrs: new Set(),     // this batch's in-flight XHRs — cancelBatch aborts ONLY these
+    started: false,      // user has explicitly released pendingFiles for uploading/indexing
     finished: false,
     cancelled: false,
     hideTimer: null,     // delayed removal from the map after completion
   };
 }
 
-// Active batch for this case, or a fresh one. The baseline (server count at start) is fetched
-// through the SAME batched endpoint the poller uses, so a new batch costs one extra request.
+// Active batch for this case, or a fresh one. The baseline (server count when the batch is
+// created) is fetched through the SAME batched endpoint the poller uses; a new batch costs
+// one extra request.
 function getBatch(caseId) {
   let b = batches.get(caseId);
   if (b && !b.cancelled && !b.finished) return b;
@@ -496,11 +515,11 @@ function batchDone(b) {
 }
 
 function batchRunning(b) {
-  return !b.finished && !b.cancelled && (b.pendingFiles.length > 0 || b.inFlight > 0);
+  return b.started && !b.finished && !b.cancelled && (b.pendingFiles.length > 0 || b.inFlight > 0);
 }
 
-function enqueueFiles(files) {
-  if (!state.currentCase) { toast(t('js.select_case_first'), 'error'); return; }
+function enqueueFiles(files, caseId = state.currentCase) {
+  if (!caseId) { toast(t('js.select_case_first'), 'error'); return; }
   const imgs = [];
   const skips = []; // recorded AFTER getBatch so a fresh-batch reset can't wipe them
   for (const f of files) {
@@ -511,14 +530,16 @@ function enqueueFiles(files) {
     else imgs.push(f);
   }
   if (skips.length) toast(t('js.non_images_skipped', { n: skips.length }), 'warning');
-  if (!imgs.length) return; // nothing to upload — the toast above is all the user gets
-  const b = getBatch(state.currentCase);
+  if (!imgs.length && !skips.length) return;
+  const b = getBatch(caseId);
   for (const s of skips) pushFailed(b, s.name, s.reason);
   b.total += imgs.length;
-  for (const f of imgs) b.pendingFiles.push({ file: f, retries: 0 });
-  startPolling();
+  for (const f of imgs) b.pendingFiles.push({ file: f, retries: 0, uploadSentCounted: false });
   paintAll();
-  pumpUploads();
+  if (b.started) { // files added to an already-running batch join it immediately
+    startPolling();
+    pumpUploads();
+  } // otherwise wait for the explicit "Start indexing" button
 }
 
 // Record a failure/skip in one batch's list. The list is capped so a pathological drop
@@ -529,24 +550,51 @@ function pushFailed(b, name, reason) {
   else b.failedOverflow++;
 }
 
-// Global worker pool across ALL case batches: fill free slots from every queue. Round-robin
-// over the Map keeps cases fair — one huge drop can't starve the others indefinitely.
+// Release this case's staged files. The guard makes repeated clicks / events harmless.
+function startIndexing() {
+  const caseId = state.currentCase;
+  if (!caseId) return;
+  const b = batches.get(caseId);
+  if (!b || b.started || b.finished || b.cancelled || !b.pendingFiles.length) return;
+
+  b.started = true; // synchronous guard before any async work can re-enter
+  startPolling();
+  paintAll();
+  pumpUploads();
+}
+
+// Global worker pool across ALL started case batches: fill free slots from every queue.
+// Round-robin over the Map keeps cases fair — one huge drop can't starve the others indefinitely.
 function pumpUploads() {
   for (const b of batches.values()) {
-    while (!b.cancelled && !b.finished && totalInFlight() < UPLOAD_CONCURRENCY && b.pendingFiles.length) {
+    if (!b.started || b.cancelled || b.finished) continue; // staged cases are not released accidentally
+    while (b.started && !b.cancelled && !b.finished && totalInFlight() < UPLOAD_CONCURRENCY && b.pendingFiles.length) {
       runUpload(b, b.pendingFiles.shift());
     }
     if (totalInFlight() >= UPLOAD_CONCURRENCY) break;
   }
 }
 
-async function runUpload(b, item) {
+async function runUpload(b, item, retrying = false) {
   const caseId = b.caseId; // captured: cancel or batch replacement invalidates this upload's bookkeeping
-  b.inFlight++;
+  // Covers retries scheduled before cancellation / batch replacement, not just pumpUploads().
+  if (!b.started || b.cancelled || b.finished || batches.get(caseId) !== b) return;
+  if (!retrying) { // retries reuse the slot retained while waiting out Retry-After
+    b.inFlight++;
+    item.uploadProgress = 0;
+  } else if (!item.uploadSentCounted) item.uploadProgress = 0;
+  (b.inFlightItems ||= new Set()).add(item);
   try {
     const fd = new FormData();
     fd.append('file', item.file);
-    await uploadWithProgress(`/api/v1/cases/${caseId}/index`, fd, null, b.xhrs);
+    await uploadWithProgress(`/api/v1/cases/${caseId}/index`, fd, (p) => {
+      item.uploadProgress = p;
+      if (p >= 1 && !item.uploadSentCounted) {
+        item.uploadSentCounted = true;
+        b.uploadSent = (b.uploadSent || 0) + 1; // request body sent; embedding may still be running
+      }
+      paintAll(); // transfer bar follows actual XHR progress; independently tracks embedding completion
+    }, b.xhrs);
     if (batches.get(caseId) !== b || b.cancelled) return; // stale — a newer batch owns this case now
     b.ok++;
   } catch (err) {
@@ -555,13 +603,15 @@ async function runUpload(b, item) {
       // Server shed load / embedder briefly unavailable — wait the suggested delay, then retry.
       // The file keeps its in-flight slot so total pressure stays bounded while it waits.
       item.retries++;
+      if (!item.uploadSentCounted) item.uploadProgress = 0; // retry sends this image's bytes again
       const waitMs = Math.min(15000, (err.retryAfter || 1) * 1000);
-      setTimeout(() => runUpload(b, item), waitMs);
+      setTimeout(() => runUpload(b, item, true), waitMs); // retain this attempt's in-flight slot
+      paintAll();
       return;
     }
-    b.failed++;
     pushFailed(b, item.file.name, err.message); // server error string or 'network error' — shown verbatim
   }
+  b.inFlightItems.delete(item);
   b.inFlight--;
   paintAll();
   pumpUploads();
@@ -569,14 +619,18 @@ async function runUpload(b, item) {
 }
 
 function maybeFinishBatch(b) {
-  if (batches.get(b.caseId) !== b || b.cancelled || b.finished) return;
+  if (batches.get(b.caseId) !== b || !b.started || b.cancelled || b.finished) return;
   if (b.pendingFiles.length > 0 || b.inFlight > 0) return;
   b.finished = true;
   paintAll();
   toast(b.failed ? t('index.done_partial', { ok: b.ok, failed: b.failed }) : t('index.done_all', { n: b.ok }),
         b.failed ? 'warning' : 'success');
   loadCases().catch(() => {}); // refresh the sidebar's image counts from the server
-  b.hideTimer = setTimeout(() => { batches.delete(b.caseId); paintAll(); }, 5000); // keep the summary visible briefly, then clear
+  b.hideTimer = setTimeout(() => {
+    if (batches.get(b.caseId) !== b) return; // a newer/cancelled batch owns this case now
+    batches.delete(b.caseId);
+    paintAll();
+  }, 5000); // keep the summary visible briefly, then clear
 }
 
 // --- progress polling (server-side truth, ONE batched request for all cases) -----------------
@@ -593,16 +647,19 @@ function stopPollingIfIdle() {
 }
 
 async function refreshProgress() {
-  const live = [...batches.values()].filter((b) => !b.finished && !b.cancelled);
+  const live = [...batches.values()].filter((b) => b.started && !b.finished && !b.cancelled);
   if (!live.length) { stopPollingIfIdle(); return; }
+  if (progressRequestInFlight) return; // a slow response must not create an overlapping-request backlog
+  progressRequestInFlight = true;
   try {
-    // One request for every case with a running batch — progress stays visible at a steady
-    // interval no matter how many cases are uploading or which one is open.
+    // One request for every started case — progress stays visible at a steady interval no
+    // matter how many cases are uploading or which one is open; staged cases are excluded.
     const d = await api(`/api/v1/cases/progress?cases=${live.map((b) => b.caseId).join(',')}`);
     for (const b of live) {
-      if (batches.get(b.caseId) === b && !b.finished) b.serverIndexed = d.counts?.[b.caseId] ?? null;
+      if (batches.get(b.caseId) === b && b.started && !b.finished && !b.cancelled) b.serverIndexed = d.counts?.[b.caseId] ?? null;
     }
   } catch { /* keep the last known values — the bars just update a beat later */ }
+  finally { progressRequestInFlight = false; }
   paintAll();
 }
 
@@ -614,20 +671,54 @@ function paintAll() {
   paintBatchPanel();
   renderDock();
   updateSidebarBadges();
+  paintStartIndexingButton();
+}
+
+function paintStartIndexingButton() {
+  const btn = $('#btn-start-indexing');
+  if (!btn) return;
+  const b = state.currentCase ? batches.get(state.currentCase) : null;
+  const canStart = !!b && !b.started && !b.finished && !b.cancelled && b.pendingFiles.length > 0;
+  btn.disabled = !canStart;
+  btn.setAttribute('aria-busy', b && batchRunning(b) ? 'true' : 'false');
 }
 
 function paintBatchPanel() {
   const panel = $('#upload-progress');
   const b = state.currentCase ? batches.get(state.currentCase) : null;
-  if (!b || b.total === 0) { panel.classList.add('d-none'); return; }
+  if (!b || (b.total === 0 && b.failed === 0)) { panel.classList.add('d-none'); return; }
   panel.classList.remove('d-none');
   const running = batchRunning(b);
   const done = batchDone(b);
-  $('#upload-progress-bar').style.width = `${Math.round((done / b.total) * 100)}%`;
-  $('#upload-progress-label').textContent = running
-    ? t('index.progress', { done, total: b.total })
-    : (b.failed ? t('index.done_partial', { ok: b.ok, failed: b.failed }) : t('index.done_all', { n: b.ok }));
-  $('#upload-loaded-count').textContent = t('index.loaded_n', { n: done });
+  const staged = !b.started && !b.finished && !b.cancelled; // nothing was released for uploading
+  let label;
+  if (staged && b.pendingFiles.length) {
+    // Make the explicit second step visible; invalid drops neither block valid images nor auto-submit.
+    label = `${t('index.ready_n', { n: b.pendingFiles.length })} · ${t('index.start_indexing')}`;
+  } else if (staged) label = t('index.failed_n', { n: b.failed }); // only invalid/skipped files were dropped
+  else if (running) label = t('index.progress', { done, total: b.total });
+  else if (b.failed) label = t('index.done_partial', { ok: b.ok, failed: b.failed });
+  else label = t('index.done_all', { n: b.ok });
+  const progressPct = b.total ? Math.round((done / b.total) * 100) : 0;
+  const uploadSent = b.uploadSent || 0;
+  let uploadTransferred = uploadSent; // fully transferred images
+  for (const item of b.inFlightItems || []) {
+    if (item.uploadSentCounted) continue; // already included in uploadSent
+    uploadTransferred += Math.min(1, Math.max(0, item.uploadProgress || 0)); // current attempt's partial progress
+  }
+  const uploadPct = b.total ? Math.round((uploadTransferred / b.total) * 100) : 0;
+  $('#upload-progress-bar').style.width = `${staged ? 0 : progressPct}%`;
+  $('#upload-progress-label').textContent = label;
+  $('#upload-loaded-count').textContent = t('index.loaded_n', { n: staged ? 0 : done });
+  // Two independently accurate phases for the SAME per-image request:
+  // XHR upload transfer vs. server-side embedding + vector insertion. Either bar alone
+  // would misleadingly call the other phase "uploading" or "indexed".
+  $('#upload-transfer-bar').style.width = `${staged ? 0 : uploadPct}%`;
+  $('#upload-transfer-bar').setAttribute('aria-label', t('index.upload_transfer'));
+  $('#upload-transfer-bar').setAttribute('aria-valuenow', String(staged ? 0 : uploadPct));
+  $('#upload-transfer-bar').setAttribute('aria-valuemin', '0');
+  $('#upload-transfer-bar').setAttribute('aria-valuemax', '100');
+  $('#upload-transfer-count').textContent = `${staged ? 0 : uploadSent} / ${b.total}`;
   const failedEl = $('#upload-failed-count');
   failedEl.classList.toggle('d-none', b.failed === 0);
   failedEl.textContent = t('index.failed_n', { n: b.failed });
@@ -657,9 +748,9 @@ function paintBatchPanel() {
   }
 }
 
-// The dock lists EVERY case with a batch (running or just finished), so concurrent uploads
-// into different cases are all visible from anywhere in the app. Rows are rebuilt per paint;
-// the number of concurrent batches is small, so this stays cheap.
+// The dock lists EVERY case with a batch (staged, running or just finished), so concurrent
+// uploads into different cases are all visible from anywhere in the app. Rows are rebuilt per
+// paint; the number of concurrent batches is small, so this stays cheap.
 function renderDock() {
   const dock = $('#uploads-dock');
   const list = $('#uploads-dock-list');
@@ -672,16 +763,19 @@ function renderDock() {
     const c = state.cases.find((x) => x.id === b.caseId);
     const name = c ? c.name : b.caseId.slice(0, 8);
     const running = batchRunning(b);
+    const staged = !b.started && !b.finished && !b.cancelled && b.total > 0;
     const done = batchDone(b);
+    const progressText = staged ? t('index.ready_n', { n: b.pendingFiles.length }) : `${done} / ${b.total}`;
+    const progressPct = staged ? 0 : Math.round((done / b.total) * 100);
     const row = document.createElement('div');
     row.className = 'dock-row';
     row.innerHTML = `
       <div class="d-flex justify-content-between align-items-center gap-2">
         <span class="small text-truncate dock-name" title="${escapeHtml(name)}">${running ? '<span class="spinner-border spinner-border-sm dock-spin me-1" role="status"></span>' : ''}${escapeHtml(name)}</span>
-        <span class="small mono flex-shrink-0">${done} / ${b.total}${b.failed ? ` · <span class="text-danger">${t('index.failed_n', { n: b.failed })}</span>` : ''}</span>
+        <span class="small mono flex-shrink-0">${escapeHtml(progressText)}${b.failed ? ` · <span class="text-danger">${t('index.failed_n', { n: b.failed })}</span>` : ''}</span>
       </div>
-      <div class="progress progress-thin mt-1"><div class="progress-bar${running ? ' progress-bar-animated' : ''}" role="progressbar" style="width: ${Math.round((done / b.total) * 100)}%"></div></div>`;
-    if (running) {
+      <div class="progress progress-thin mt-1"><div class="progress-bar${running ? ' progress-bar-animated' : ''}" role="progressbar" style="width: ${progressPct}%"></div></div>`;
+    if (running || staged) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-sm btn-outline-danger py-0 dock-cancel';
@@ -713,11 +807,16 @@ function cancelBatch(caseId) {
   if (!b) return;
   b.cancelled = true; // in-flight uploads settle as no-ops via the batch-identity guards
   b.pendingFiles.length = 0;
+  b.inFlightItems?.clear();
+  clearTimeout(b.hideTimer);
   for (const xhr of b.xhrs) { try { xhr.abort(); } catch { /* already settled */ } } // ONLY this case's uploads
+  b.xhrs.clear();
   batches.delete(caseId);
   paintAll();
   stopPollingIfIdle();
 }
+
+$('#btn-start-indexing').addEventListener('click', startIndexing);
 
 $('#btn-cancel-batch').addEventListener('click', () => {
   if (state.currentCase) cancelBatch(state.currentCase);
@@ -756,10 +855,11 @@ async function runSearch() {
       const fd = new FormData();
       fd.append('file', imgFile);
       fd.append('k', String(k));
+      fd.append('scope', 'all');
       if (casesParam) fd.append('cases', casesParam);
       data = await api(`/api/v1/cases/${caseIDs[0]}/search/image`, { method: 'POST', form: fd });
     } else {
-      const params = new URLSearchParams({ q, k: String(k) });
+      const params = new URLSearchParams({ q, k: String(k), scope: 'all' });
       if (casesParam) params.set('cases', casesParam);
       data = await api(`/api/v1/cases/${caseIDs[0]}/search/text?${params}`);
     }
@@ -770,7 +870,8 @@ async function runSearch() {
     $('#cutoff-slider').value = 0;
     applyViewMode(state.viewMode, true);
     renderResults();
-    $('#search-status').textContent = imgFile ? t('js.results_for_image', { n: state.results.length }) : t('js.results_for_text', { n: state.results.length, q });
+    const shown = visibleResults().length;
+    $('#search-status').textContent = imgFile ? t('js.results_for_image', { n: shown }) : t('js.results_for_text', { n: shown, q });
   } catch (err) {
     $('#search-status').textContent = '';
     toast(err.message, 'error');
@@ -790,6 +891,7 @@ function applyViewMode(mode, resetSlider) {
 }
 
 $('#view-mode').addEventListener('change', (e) => { applyViewMode(e.target.value, true); renderResults(); });
+$('#k-input').addEventListener('input', () => { if (state.results.length) renderResults(); });
 $('#cutoff-slider').addEventListener('input', (e) => {
   const v = parseFloat(e.target.value);
   if (state.viewMode === 'top') state.cutoff = v; else state.upperBound = v;
@@ -797,14 +899,30 @@ $('#cutoff-slider').addEventListener('input', (e) => {
   renderResults();
 });
 
-function visibleResults() {
-  let rs = [...state.results]; // server returns score-descending
+const RESULT_DOM_LIMIT = 500; // rendered cards are bounded; filtering happens before this limit
+
+function resultLimit() {
+  const input = $('#k-input');
+  let k = parseInt(input ? input.value : '50', 10);
+  if (Number.isNaN(k)) k = 50;
+  return Math.min(RESULT_DOM_LIMIT, Math.max(1, k));
+}
+
+// Filter + order the ENTIRE retrieved case/case-set pool, then choose N. Only visibleResults()
+// applies the separate DOM/display cap; a highest-scoring server top-k prefilter would make
+// Bottom N / low cutoff review inspect only a subset of the cases.
+function matchingResults() {
+  let rs = [...state.results].sort((a, b) => b.score - a.score); // full pool, score-descending
   if (state.viewMode === 'top') {
     rs = rs.filter((r) => r.score >= state.cutoff);
   } else {
     rs = rs.filter((r) => r.score <= state.upperBound).reverse(); // lowest first for FP review
   }
   return rs;
+}
+
+function visibleResults() {
+  return matchingResults().slice(0, resultLimit());
 }
 
 function clearResults() {
@@ -821,6 +939,7 @@ function displayName(meta, id) { return meta.original_name || meta.filename || i
 
 function renderResults() {
   const grid = $('#results-grid');
+  // visibleResults(): full pool → score cutoff → global Top/Bottom N → max500 rendered.
   grid.innerHTML = '';
   const vis = visibleResults();
   if (state.results.length) $('#search-controls').classList.remove('d-none');

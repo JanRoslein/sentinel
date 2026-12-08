@@ -245,8 +245,10 @@ basename. Go generates the vector id (UUID), writes `<uuid><ext>` under
 `<DATA_DIR>/cases/<case>/images/`, calls `IndexImage(case, id, …)` upstream, then records the
 row — on any failure after the write, the file is removed so no orphan bytes survive.
 
-**Search.** `kFrom` validates k ∈ 1..500 (default 5) — the top-N/bottom-N false-positive
-review cap from the product spec; both search endpoints are case-scoped end to end.
+**Search.** `kFrom` validates output N k ∈ 1..500 (default 5); both search endpoints support
+multi-case fan-out. `scope=all` retrieves up to `exportCap` scores per case instead of a server
+top-k prefilter; score cutoff + global Top/Bottom N are selected from the full retrieved pool,
+while rendering is bounded (SPA max 500). Legacy calls without `scope=all` retain server top-k.
 
 Error mapping (`embedError`) is the key contract between layers:
 

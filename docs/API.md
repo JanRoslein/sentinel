@@ -118,6 +118,14 @@ Both accept an optional comma-separated `cases=<uuid>,<uuid>,…` query/form par
 multi-case set (the path `:id` is the primary and joins when not listed); every case in the set
 must be known and grant the caller at least viewer. Results carry their owning `case_id`.
 
+Both also accept optional `scope=all`. `k` remains integer output N (1..500), but retrieval is
+not prefiltered to the highest-scoring `k`: each case contributes its complete ranked list,
+fetched up to `exportCap` (20,000 per case), so the caller can apply a score cutoff and choose
+global Top-N / Bottom-N across the full retrieved pool. The server does not truncate `scope=all`
+responses to `k`. Calls without `scope=all` retain legacy server-side top-k retrieval. The SPA
+uses `scope=all`, applies `k` itself after score-cutoff filtering, and renders at most 500
+matching cards.
+
 ### Downloads
 
 POST `/api/v1/cases/:id/download` — `{"image_ids":["...", ...]}` (≤5000).

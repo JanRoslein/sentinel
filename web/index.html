@@ -150,12 +150,21 @@
                 <p class="small mb-2" data-i18n="index.formats">JPG, PNG, WEBP, BMP or TIFF — up to 20&nbsp;MiB each</p>
                 <input type="file" id="file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*" multiple class="d-none">
                 <button type="button" id="btn-browse" class="btn btn-sm btn-outline-primary" data-i18n="index.browse">Browse files</button>
+                <button type="button" id="btn-start-indexing" class="btn btn-sm btn-primary ms-2" data-i18n="index.start_indexing" disabled>Start indexing</button>
               </div>
               <!-- Aggregate batch status only (no per-file rows): loaded count, failed count, progress bar -->
               <div id="upload-progress" class="d-none mb-2">
                 <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
                   <span id="upload-progress-label" class="label-caps"></span>
                   <button type="button" id="btn-cancel-batch" class="btn btn-sm btn-outline-danger py-0" data-i18n="index.cancel">Cancel</button>
+                </div>
+                <!-- Transfer (XHR upload bytes) and indexed (server embedding + insertion) are separate phases. -->
+                <div id="upload-transfer-progress" class="mb-2">
+                  <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+                    <span id="upload-transfer-label" class="label-caps" data-i18n="index.upload_transfer">Upload transfer</span>
+                    <span id="upload-transfer-count" class="small mono"></span>
+                  </div>
+                  <div class="progress progress-thin"><div id="upload-transfer-bar" class="progress-bar" role="progressbar" aria-label="Upload transfer" style="width: 0%"></div></div>
                 </div>
                 <div class="progress progress-thin"><div id="upload-progress-bar" class="progress-bar" role="progressbar" style="width: 0%"></div></div>
                 <div class="d-flex gap-4 small mono mt-1">

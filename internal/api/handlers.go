@@ -53,7 +53,7 @@ const (
 	ctxBearerKey   = "sentinel_bearer" // true when authenticated via API token (CSRF-exempt)
 	minPasswordLen = 8
 	maxDownload    = 5000  // sanity cap on images per ZIP export
-	exportCap      = 20000 // max vectors fetched per export / bottom-N op — exact up to this many images per case
+	exportCap      = 20000 // max vectors fetched per full-scan op — exact up to this many images per case
 )
 
 // allowedExts are the image types PIL/OpenCLIP can decode.
@@ -810,6 +810,23 @@ func containsString(xs []string, s string) bool {
 	return false
 }
 
+// searchRetrievalK separates output N from retrieval pool size. scope=all asks the embedder
+// for every indexed image in a case (up to exportCap), leaving threshold / Top-N / Bottom-N
+// selection to the caller instead of silently selecting from only the highest-scoring k.
+func (h *Handler) searchRetrievalK(caseID string, k int, full bool) (int, error) {
+	if !full {
+		return k, nil
+	}
+	count, err := h.st.CaseImageCount(caseID)
+	if err != nil {
+		return 0, err
+	}
+	if count > exportCap {
+		count = exportCap
+	}
+	return count, nil
+}
+
 func (h *Handler) searchText(c *gin.Context) {
 	if !h.requireCaseRole(c, "viewer") {
 		return
@@ -833,9 +850,18 @@ func (h *Handler) searchText(c *gin.Context) {
 		return
 	}
 	defer func() { <-h.sem }()
+	full := c.Query("scope") == "all"
 	var results []embed.Result
 	for _, caseID := range caseIDs {
-		res, err := h.emb.SearchText(c.Request.Context(), caseID, q, k)
+		retrievalK, err := h.searchRetrievalK(caseID, k, full)
+		if err != nil {
+			logErr(c, err)
+			return
+		}
+		if retrievalK == 0 {
+			continue // no images in this case; don't ask the embedder for k=0
+		}
+		res, err := h.emb.SearchText(c.Request.Context(), caseID, q, retrievalK)
 		if err != nil {
 			embedError(c, err)
 			return
@@ -877,9 +903,18 @@ func (h *Handler) searchImage(c *gin.Context) {
 		return
 	}
 	defer func() { <-h.sem }()
+	full := c.PostForm("scope") == "all"
 	var results []embed.Result
 	for _, caseID := range caseIDs {
-		res, err := h.emb.SearchImage(c.Request.Context(), caseID, data, k)
+		retrievalK, err := h.searchRetrievalK(caseID, k, full)
+		if err != nil {
+			logErr(c, err)
+			return
+		}
+		if retrievalK == 0 {
+			continue
+		}
+		res, err := h.emb.SearchImage(c.Request.Context(), caseID, data, retrievalK)
 		if err != nil {
 			embedError(c, err)
 			return
@@ -1547,7 +1582,7 @@ func extOf(data []byte) string {
 	}
 }
 
-// kFrom parses the result count; default 5, range 1..500 (top-N / bottom-N review is capped at 500).
+// kFrom parses result count; default 5, range 1..500 (Top-N / Bottom-N review is capped at 500).
 func kFrom(v string) (int, error) {
 	if v == "" {
 		return 5, nil // default
