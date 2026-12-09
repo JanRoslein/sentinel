@@ -208,6 +208,7 @@ func (h *Handler) Register(r *gin.Engine) {
 	{
 		a.GET("/api/auth/me", h.me) // session recovery after page reload (GET: CSRF-exempt)
 		a.POST("/api/auth/logout", h.logout)
+		a.GET("/api/v1/config", h.config)
 
 		cases := a.Group("/api/v1/cases")
 		cases.GET("", h.listCases)
@@ -224,6 +225,7 @@ func (h *Handler) Register(r *gin.Engine) {
 		caseID.GET("/index/progress", h.indexProgress)
 		caseID.DELETE("/images/:imgId", h.deleteImage)
 		caseID.GET("/images/:imgId/file", h.imageFile)
+		caseID.GET("/images/:imgId/thumbnail", h.imageThumbnail)
 		caseID.POST("/index", h.indexImage)
 		caseID.GET("/search/text", h.searchText)
 		caseID.POST("/search/image", h.searchImage)
@@ -581,30 +583,82 @@ func (h *Handler) listImages(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"images": imgs})
 }
 
-// imageFile serves one image's bytes (gallery + lightbox). The stored filename is a
-// UUID+extension we generated; the containment check below is defense in depth.
-func (h *Handler) imageFile(c *gin.Context) {
-	if !h.requireCaseRole(c, "viewer") {
-		return
-	}
-	im, err := h.st.ImageByID(c.Param("imgId"))
+// resolveCaseImage finds one image + verifies that its generated stored name stays inside the
+// case image directory. Containment checks are defense in depth in addition to generated names.
+func (h *Handler) resolveCaseImage(c *gin.Context, imgID string) (string, string, bool) {
+	im, err := h.st.ImageByID(imgID)
 	if errors.Is(err, store.ErrNotFound) || im.CaseID != c.Param("id") {
 		c.JSON(http.StatusNotFound, gin.H{"error": "image not found"})
-		return
+		return "", "", false
+	}
+	if err != nil {
+		logErr(c, err)
+		return "", "", false
 	}
 	dir := filepath.Join(h.dataDir, "cases", im.CaseID, "images")
 	full := filepath.Join(dir, im.Filename)
 	resolved, err := filepath.Abs(full)
 	if err != nil {
 		logErr(c, err)
-		return
+		return "", "", false
 	}
 	dirResolved, _ := filepath.Abs(dir)
 	if !strings.HasPrefix(resolved+string(os.PathSeparator), dirResolved+string(os.PathSeparator)) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "image not found"}) // path escape — refuse
+		return "", "", false
+	}
+	return im.CaseID, full, true
+}
+
+func privateImmutableCache(c *gin.Context, etag string) {
+	c.Header("Cache-Control", "private, max-age=31536000, immutable")
+	if etag != "" {
+		c.Header("ETag", `"`+etag+`"`)
+	}
+}
+
+// imageFile serves original image bytes (lightbox + downloads + original rendering). Originals are
+// immutable UUID-named files; permissions are checked on every request before cache headers apply.
+func (h *Handler) imageFile(c *gin.Context) {
+	if !h.requireCaseRole(c, "viewer") {
 		return
 	}
+	caseID, full, ok := h.resolveCaseImage(c, c.Param("imgId"))
+	if !ok {
+		return
+	}
+	privateImmutableCache(c, caseID+":"+c.Param("imgId")+":original")
 	c.File(full)
+}
+
+func (h *Handler) imageThumbnail(c *gin.Context) {
+	if !h.requireCaseRole(c, "viewer") {
+		return
+	}
+	caseID, original, ok := h.resolveCaseImage(c, c.Param("imgId"))
+	if !ok {
+		return
+	}
+	width := 320
+	if raw := c.Query("w"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || !thumbnailSizes[n] {
+			badRequest(c, "unsupported thumbnail width")
+			return
+		}
+		width = n
+	}
+	cacheDir := filepath.Join(h.dataDir, "cases", caseID, "thumbnails")
+	cacheFile, err := cachedThumbnail(original, thumbnailCacheFile(cacheDir, c.Param("imgId"), width), width)
+	if err != nil {
+		// Display can fall back client-side; don't destroy/indexed originals if preview rendering fails.
+		log.Printf("api: thumbnail for %s/%s: %v", caseID, c.Param("imgId"), err)
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "thumbnail unavailable"})
+		return
+	}
+	privateImmutableCache(c, caseID+":"+c.Param("imgId")+":thumbnail:"+fmt.Sprint(width)+":v1")
+	c.Header("Content-Type", "image/jpeg")
+	c.File(cacheFile)
 }
 
 // deleteImage removes one indexed image from a case: its embedding vector and images row in
@@ -634,6 +688,7 @@ func (h *Handler) deleteImage(c *gin.Context) {
 	if err := os.Remove(filepath.Join(h.caseImagesDir(caseID), im.Filename)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("delete-image: removing file %s: %v", im.Filename, err)
 	}
+	removeThumbnails(filepath.Join(h.dataDir, "cases", caseID, "thumbnails"), imgID)
 	c.JSON(http.StatusOK, gin.H{"deleted": imgID})
 }
 
@@ -1580,6 +1635,20 @@ func extOf(data []byte) string {
 	default:
 		return ".bin"
 	}
+}
+
+func (h *Handler) config(c *gin.Context) {
+	formats := make([]string, 0, len(allowedExts))
+	for ext := range allowedExts {
+		formats = append(formats, ext)
+	}
+	// Stable output isn't required; clients match extensions case-insensitively.
+	c.JSON(http.StatusOK, gin.H{
+		"max_upload_bytes":     maxUploadBytes,
+		"supported_extensions": formats,
+		"result_dom_limit":     500,
+		"result_limit":         500,
+	})
 }
 
 // kFrom parses result count; default 5, range 1..500 (Top-N / Bottom-N review is capped at 500).

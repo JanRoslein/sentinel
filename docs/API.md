@@ -6,7 +6,7 @@ single-page frontend served from the same binary (all assets embedded, no CDN). 
 
 Scores are cosine similarity in [-1, 1]. Search `k` is an integer 1..500, default 5
 (top-N / bottom-N false-positive review is capped at 500). Single-image uploads are capped
-at 20 MiB; ZIP exports at 5000 images.
+at 64 MiB; ZIP exports at 5000 images.
 
 Backpressure: both layers shed overload with **503 + `Retry-After`** instead of queueing
 without bound — the Go API caps concurrent upstream calls (default 32), and the Python
@@ -83,6 +83,12 @@ uses this only to default to the Create-account tab on a fresh deployment.
 ### POST /api/auth/logout
 Deletes the session row, clears the cookie. 200 → `{"ok":true}`.
 
+### Runtime configuration
+
+| Method & path | Role | Notes |
+|---|---|---|
+| GET `/api/v1/config` | any logged-in user | `{"max_upload_bytes":67108864,"supported_extensions":[...],"result_dom_limit":500,"result_limit":500}`; `max_upload_bytes` is server-authoritative `maxUploadBytes`, also mirrored by frontend `MAX_UPLOAD_BYTES` only as a pre-check/fallback and rendered limit source |
+
 ### Cases
 
 | Method & path | Role | Notes |
@@ -104,8 +110,9 @@ it is empty (`""`) only for rows created before it existed (legacy data).
 | GET `/api/v1/cases/:id/images` | viewer+ | `[{"id","case_id","filename","original_name","caption","status","created_at"}]` newest first |
 | GET `/api/v1/cases/:id/index/progress` | viewer+ | `{"indexed":<n>}` — how many images are currently indexed in the case (`status='indexed'`). The SPA polls it while an upload batch runs to drive its progress bar; external pipelines can use it to check ingest status. 403 without access (no case enumeration) |
 | DELETE `/api/v1/cases/:id/images/:imgId` | **editor+** | removes one indexed image: its embedding vector and `images` row in a single Postgres transaction, then the file on disk. 200 → `{"deleted":"<uuid>"}`; 403 viewer/stranger; 404 unknown id or id belonging to another case (no enumeration) |
-| POST `/api/v1/cases/:id/index` | **editor+** | multipart `file` (jpg/jpeg/png/webp/bmp/tiff, ≤20 MiB) + optional `caption`. Go generates the vector id (UUID), stores `<uuid><ext>` under `data/cases/<case>/images/`, indexes it, records the row. 201 → `{"id","filename","original_name","caption"}` — here `filename` is the original upload name (same value as `original_name`); on embedder failure the file is removed and no row is written |
-| GET `/api/v1/cases/:id/images/:imgId/file` | viewer+ | raw image bytes (gallery + lightbox); path-escape guarded. The URL ends in the stored UUID name — clients that save a single image should use the `original_name` from the listing as the saved filename |
+| POST `/api/v1/cases/:id/index` | **editor+** | multipart `file` (jpg/jpeg/png/webp/bmp/tiff, ≤64 MiB) + optional `caption`. Go generates the vector id (UUID), stores `<uuid><ext>` under `data/cases/<case>/images/`, indexes it, records the row. 201 → `{"id","filename","original_name","caption"}` — here `filename` is the original upload name (same value as `original_name`); on embedder failure the file is removed and no row is written |
+| GET `/api/v1/cases/:id/images/:imgId/file` | viewer+ | original raw image bytes (lightbox + downloads); path-escape guarded. The URL ends in the stored UUID name — clients that save a single image should use the `original_name` from the listing as the saved filename. Immutable per-case images use private cache + `ETag`; permissions are checked per request |
+| GET `/api/v1/cases/:id/images/:imgId/thumbnail?w=320` | viewer+ | cached generated JPEG preview; `w=320` (default) or `w=640`. Aspect ratio is preserved, transparency is composited onto white, no upscaling; `srcset/sizes` are used by the SPA. Originals aren’t modified. Generated files are `<data>/cases/<id>/thumbnails/`, created atomically; per-case ACLs + path containment are checked. Private immutable cache + `ETag`; previews are removed with the image/case. `422 thumbnail unavailable` doesn’t destroy originals. Source JPG/JPEG/PNG/WEBP/BMP/TIFF; pixel/decompression safety applies; clients can fall back to local unavailable placeholder. Original remains `/file` for lightbox/download |
 
 ### Search (case-scoped — results never cross cases)
 

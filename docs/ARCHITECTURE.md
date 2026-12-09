@@ -157,7 +157,7 @@ PostgreSQL :5432 with pgvector ◄── Go's relational store (users/sessions/c
    embeddings table: id, case_id, caption, vector(768), created_at — one row per indexed image
 ```
 
-**Division of labor.** Go is a thin HTTP façade: it validates multipart uploads (20 MiB
+**Division of labor.** Go is a thin HTTP façade: it validates multipart uploads (64 MiB
 cap), parses/validates `k`, shapes JSON responses, and maps upstream failures to public
 status codes. It never sees vectors — only ids, scores, and captions cross the wire.
 Python owns everything vector-related: image/text decoding, SigLIP embedding, pgvector
@@ -239,7 +239,7 @@ group shares both count) and answers 403/404 before any work happens:
   proceeds if the embedder is down; orphaned embedding rows are inert), `os.RemoveAll` of the
   case's files, then the DB row (images/jobs/ACLs cascade via FK).
 
-**Indexing flow.** `readUpload` caps at 20 MiB (`io.LimitReader(file, max+1)`); the file
+**Indexing flow.** `readUpload` caps at 64 MiB (`io.LimitReader(file, maxUploadBytes+1)`); the file
 extension is allowlisted (jpg/jpeg/png/webp/bmp/tiff) and the original name stripped to a
 basename. Go generates the vector id (UUID), writes `<uuid><ext>` under
 `<DATA_DIR>/cases/<case>/images/`, calls `IndexImage(case, id, …)` upstream, then records the
@@ -562,7 +562,7 @@ session row → user; expired sessions rejected and deleted lazily), then — fo
 ### Index an image — `POST :8080/api/v1/cases/:id/index` (multipart: file, caption)
 
 1. Auth + CSRF prefix; caller must hold **editor** or better on the case. Handler reads the
-   multipart `file` field (≤ 20 MiB), allowlists the extension, generates a UUID id and
+   multipart `file` field (≤ 64 MiB), allowlists the extension, generates a UUID id and
    writes `<uuid><ext>` under `<DATA_DIR>/cases/<case>/images/`.
 2. `embed.Client.IndexImage(case, id, …)` POSTs the **raw bytes** to
    `:8001/v1/index?case=…&id=…&caption=…` (60 s deadline).

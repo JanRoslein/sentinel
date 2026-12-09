@@ -247,7 +247,7 @@ A quick tour of what you can do once signed in:
 1. **Create a case** — button at the top-left ("New case"). A case is a private folder of
    evidence photos; nobody else sees it until you share it.
 2. **Add images** — open the *Indexing* tab and drag & drop photos (or an entire folder) into
-   the drop zone, or use "Choose files". Supported: JPG, PNG, WEBP, BMP, TIFF, up to 20 MB each.
+   the drop zone, or use "Choose files". Supported: JPG, JPEG, PNG, WEBP, BMP, TIFF, up to 64 MiB each.
    You will see a single progress bar with counts ("Indexing… 12 / 34") — no per-file list, so
    even folders with thousands of photos stay fast. Failed files are listed below the bar (name + reason).
 3. **Search** — open the *Search* tab:
@@ -405,7 +405,7 @@ with open("top3.zip", "wb") as out:
   for "is this really a match?". Tune it on your own material.
 - **Case isolation** — search results never cross cases; an id from another case in a download
   request is silently dropped.
-- Uploads are capped at **20 MB per image**; ZIP exports at **5000 images**.
+- Uploads are capped at **64 MiB per image**; ZIP exports at **5000 images**.
 
 ---
 

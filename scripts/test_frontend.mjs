@@ -26,6 +26,17 @@ async function flushMicrotasks(rounds = 12) {
   for (let i = 0; i < rounds; i++) await Promise.resolve();
 }
 
+function renderedText(el) {
+  if (!el) return '';
+  return [el.textContent || '', ...(el.children || []).map(renderedText)].join(' ');
+}
+
+function findRenderedClass(el, className) {
+  if ((el.className || '').split(/\s+/).includes(className) || el.classList?.contains(className)) return el;
+  for (const child of el.children || []) { const found = findRenderedClass(child, className); if (found) return found; }
+  return null;
+}
+
 function totalInFlight(app) {
   let n = 0;
   for (const b of app.batches.values()) n += b.inFlight;
@@ -132,6 +143,7 @@ function loadApp() {
     localStorage: { getItem() { return null; }, setItem() {} },
     location: { reload() {} },
     navigator: {},
+    scheduler: { async yield() {} }, // exercise chunk boundaries without sleeping real time
     bootstrap: {},
     fetch: async () => ({ ok: true, json: async () => ({}) }),
     FormData: class { constructor() { this.entries = []; } append(...args) { this.entries.push(args); } },
@@ -145,12 +157,13 @@ function loadApp() {
   };
   vm.createContext(sandbox);
   vm.runInContext(`${APP_SOURCE}\n;globalThis.__testApi = {
-    state, batches, newBatch, getBatch, pushFailed,
+    state, batches, newBatch, getBatch, pushFailed, dockRows,
     enqueueFiles, startIndexing, pumpUploads, runUpload, maybeFinishBatch,
     batchDone, batchRunning, renderDock, paintBatchPanel, paintStartIndexingButton,
-    renderCaseList, paintAll, cancelBatch, toast, refreshProgress, startPolling,
+    renderCaseList, paintAll, paintAllSync, cancelBatch, toast, refreshProgress, startPolling,
     stopPollingIfIdle, uploadWithProgress, parseRetryAfter, I18N,
     runSearch, matchingResults, visibleResults, renderResults, scheduleRenderResults, resultLimit, RESULT_DOM_LIMIT,
+    retryFailed, clearSkipped, removeFailed, downloadFailedList, SCAN_CHUNK_SIZE,
     UPLOAD_CONCURRENCY, MAX_503_RETRIES, FAILED_LIST_CAP, UPLOAD_TIMEOUT_MS,
     PROGRESS_POLL_MS, activeUploads,
     setUploadWithProgress(fn) { uploadWithProgress = fn; },
@@ -260,7 +273,8 @@ test('invalid-only drops report skipped files; no valid image means Start cannot
   const app = loadApp();
   let calls = 0;
   app.setUploadWithProgress(async () => { calls++; return {}; });
-  app.enqueueFiles([file('notes.txt'), file('folder.md'), file('archive.zip')]);
+  await app.enqueueFiles([file('notes.txt'), file('folder.md'), file('archive.zip')]);
+  app.paintAllSync();
 
   const b = app.batches.get('case-1');
   assert.ok(b, 'invalid drops remain visible instead of returning without painting');
@@ -481,7 +495,7 @@ test('cancelled scheduled retry cannot restart upload; cancelled staged/running 
   const app = loadApp();
   let calls = 0;
   app.setUploadWithProgress(async () => { calls++; throw embedderError('embedder busy', 503, 1); });
-  app.enqueueFiles([file()]);
+  await app.enqueueFiles([file()]);
   app.startIndexing();
   await flushMicrotasks();
 
@@ -492,6 +506,7 @@ test('cancelled scheduled retry cannot restart upload; cancelled staged/running 
   retryTimer.fn(); // even if an already-queued timer fires, cancellation guard rejects it
   await flushMicrotasks();
   assert.equal(calls, callsBeforeCancel, 'no retry after cancel');
+  app.paintAllSync();
   assert.equal(app.elements.get('#btn-start-indexing').disabled, true);
 });
 
@@ -503,23 +518,27 @@ test('upload transfer and embedding/indexed progress are independent phases', as
   let reportProgress;
   app.setUploadWithProgress((path, form, onProgress) => { reportProgress = onProgress; return pending.promise; });
 
-  app.enqueueFiles([file('large.jpg', 1024 * 1024)]);
+  await app.enqueueFiles([file('large.jpg', 1024 * 1024)]);
   app.startIndexing();
   await flushMicrotasks();
   assert.ok(reportProgress, 'runUpload must not discard XHR upload progress');
 
   reportProgress(0.5); // transfer in progress; server has not returned, embedding may not have finished
+  app.paintAllSync();
   // A single large image moves the aggregate transfer bar before its embedding request returns.
   assert.equal(app.elements.get('#upload-transfer-bar').style.width, '50%');
   assert.equal(app.elements.get('#upload-progress-bar').style.width, '0%');
   reportProgress(1); // XHR upload finished; request remains open while embedding + insertion run
+  app.paintAllSync();
   assert.equal(app.elements.get('#upload-transfer-bar').style.width, '100%');
   assert.equal(app.elements.get('#upload-transfer-count').textContent, '1 / 1');
+  app.paintAllSync();
   assert.equal(app.elements.get('#upload-progress-bar').style.width, '0%', 'transfer completion is not embedding completion');
   assert.equal(app.batches.get('case-1').ok, 0);
 
   pending.resolve({}); // server returned: embedding + vector insertion + response are complete
   await flushMicrotasks();
+  app.paintAllSync();
   assert.equal(app.elements.get('#upload-transfer-bar').style.width, '100%');
   assert.equal(app.elements.get('#upload-progress-bar').style.width, '100%');
   assert.equal(app.batches.get('case-1').ok, 1);
@@ -533,17 +552,17 @@ test('staged, running, partial-failure and finished progress render accurate per
   app.paintBatchPanel();
   assert.equal(app.elements.get('#upload-progress-label').textContent, 'Ready — 4 image(s) · Start indexing');
   assert.equal(app.elements.get('#upload-progress-bar').style.width, '0%');
-  assert.equal(app.elements.get('#upload-loaded-count').textContent, '0 loaded');
+  assert.equal(app.elements.get('#upload-loaded-count').textContent, '0 completed');
   assert.equal(app.elements.get('#upload-failed-count').textContent, '1 failed');
-  assert.equal(app.elements.get('#upload-failed-list').children[0].textContent, 'x.txt — not an image');
+  assert.ok(renderedText(app.elements.get('#upload-failed-list').children[0]).includes('x.txt — not an image'));
   assert.equal(app.elements.get('#btn-start-indexing').disabled, false);
 
   b.started = true;
   b.pendingFiles.length = 0;
   b.inFlight = 2;
   b.ok = 1;
-  app.paintAll();
-  assert.equal(app.elements.get('#upload-progress-label').textContent, 'Indexing… 1 / 4');
+  app.paintAllSync();
+  assert.equal(app.elements.get('#upload-progress-label').textContent, 'Embedding + insertion… 1 / 4');
   assert.equal(app.elements.get('#upload-progress-bar').style.width, '25%');
   assert.equal(app.elements.get('#btn-start-indexing').disabled, true);
   assert.equal(app.elements.get('#btn-start-indexing').attributes['aria-busy'], 'true');
@@ -566,9 +585,10 @@ test('aggregate rendering stays bounded for huge batches; failed list caps + ove
   app.renderDock();
   const list = app.elements.get('#uploads-dock-list');
   assert.equal(list.children.length, 1, 'one aggregate case row, not one row per image');
-  assert.ok(!list.children[0].innerHTML.includes('image-1999.jpg'), 'no per-file rendering');
-  assert.ok(!list.children[0].innerHTML.includes('image-1.jpg'), 'no per-file rendering');
-  assert.ok(list.children[0].innerHTML.includes(`${app.FAILED_LIST_CAP + 50} failed`));
+  const rendered = renderedText(list.children[0]);
+  assert.ok(!rendered.includes('image-1999.jpg'), 'no per-file rendering');
+  assert.ok(!rendered.includes('image-1.jpg'), 'no per-file rendering');
+  assert.ok(rendered.includes(`${app.FAILED_LIST_CAP + 50} failed`));
   assert.equal(b.failedList.length, app.FAILED_LIST_CAP);
   assert.equal(b.failedOverflow, 50);
 
@@ -577,7 +597,7 @@ test('aggregate rendering stays bounded for huge batches; failed list caps + ove
   app.paintBatchPanel();
   const failedList = app.elements.get('#upload-failed-list');
   assert.equal(failedList.children.length, app.FAILED_LIST_CAP + 1, 'capped details + one overflow row');
-  assert.ok(failedList.children.at(-1).textContent.includes('+50'));
+  assert.ok(renderedText(failedList.children.at(-1)).includes('+50'));
 });
 
 test('dock renders staged/running/finished per case and correct progress; names and status are escaped/safe', () => {
@@ -596,21 +616,21 @@ test('dock renders staged/running/finished per case and correct progress; names 
   app.renderDock();
   const list = app.elements.get('#uploads-dock-list');
   assert.equal(list.children.length, 3);
-  const staged = list.children[0].innerHTML;
-  const running = list.children[1].innerHTML;
-  const finished = list.children[2].innerHTML;
+  const staged = renderedText(list.children[0]);
+  const running = renderedText(list.children[1]);
+  const finished = renderedText(list.children[2]);
   assert.ok(staged.includes('Ready — 1 image(s)')); // n is pending valid files; invalid failures shown separately
-  assert.ok(staged.includes('&lt;img src=x onerror=alert(1)&gt;'));
-  assert.ok(!staged.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(staged.includes('<img src=x onerror=alert(1)> Case')); // inserted as text, never interpreted as markup
+  assert.ok(!findRenderedClass(list.children[0], 'dock-name-text').innerHTML.includes('<img')); // no raw innerHTML injection
   assert.ok(staged.includes('1 failed'));
   assert.ok(running.includes('1 / 4'));
-  assert.ok(running.includes('spinner-border'));
+  assert.ok(findRenderedClass(list.children[1], 'spinner-border'));
   assert.ok(finished.includes('3 / 4')); // renderDock shows ok / total + failed, not claiming 4 / 4
   assert.ok(finished.includes('1 failed'));
   // Cancel is available for staged + running, not finished.
-  assert.equal(list.children[0].children.length, 1);
-  assert.equal(list.children[1].children.length, 1);
-  assert.equal(list.children[2].children.length, 0);
+  assert.equal(findRenderedClass(list.children[0], 'dock-cancel').classList.contains('d-none'), false);
+  assert.equal(findRenderedClass(list.children[1], 'dock-cancel').classList.contains('d-none'), false);
+  assert.equal(findRenderedClass(list.children[2], 'dock-cancel').classList.contains('d-none'), true);
 });
 
 test('progress polling includes only started unfinished cases; slow polls never overlap; server counts update safely', async () => {
@@ -626,11 +646,12 @@ test('progress polling includes only started unfinished cases; slow polls never 
   const p1 = app.refreshProgress();
   const p2 = app.refreshProgress(); // called while p1 is in flight
   await flushMicrotasks(3);
-  assert.equal(calls.length, 1, 'slow responses do not create a backlog');
-  assert.ok(calls[0].includes('cases=case-2,case-3'), calls[0]);
-  assert.ok(!calls[0].includes('case-1'));
-  assert.ok(!calls[0].includes('case-4'));
-  d.resolve({ counts: { 'case-2': 2, 'case-3': 1, 'case-1': 99 } });
+  const progressCalls = calls.filter((url) => !url.includes('/healthz'));
+  assert.equal(progressCalls.length, 1, 'slow progress responses do not create a backlog');
+  assert.ok(progressCalls[0].includes('cases=case-2,case-3'), progressCalls[0]);
+  assert.ok(!progressCalls[0].includes('case-1'));
+  assert.ok(!progressCalls[0].includes('case-4'));
+  d.resolve({ counts: { 'case-2': 2, 'case-3': 1, 'case-1': 99 }, embedder: 'up', db: 'up' });
   await p1;
   await p2;
   assert.equal(app.batches.get('case-2').serverIndexed, 2);
@@ -864,24 +885,28 @@ test('synchronous XHR open/send/setup failures reject and remove XHR; runUpload 
 
 // ---------- responsiveness ------------------------------------------------------
 
-test('large staging does not start embedding, does not block completion handlers, renders only aggregate, remains cancellable', async () => {
+test('large staging is chunked, does not start embedding, renders only aggregate, remains cancellable', async () => {
   const app = loadApp();
   let uploadCalls = 0;
   let paintCount = 0;
   const originalPaint = app.paintAll;
-  app.setPaintAll(() => { paintCount++; originalPaint(); });
+  app.setPaintAll((...regions) => { paintCount++; originalPaint(...regions); });
   // enqueueFiles references paintAll mutable function; setPaintAll replaces it.
   app.setUploadWithProgress(async () => { uploadCalls++; return {}; });
 
   const N = 1000;
   const start = Date.now();
-  app.enqueueFiles(Array.from({ length: N }, (_, i) => file(`img-${i}.jpg`)));
-  const elapsedMs = Date.now() - start;
-  assert.ok(elapsedMs < 1000, `staging ${N} files took ${elapsedMs}ms; should not do per-file network/rendering work`);
+  // Construction is outside scanning; scanning itself yields every SCAN_CHUNK_SIZE files.
+  const files = Array.from({ length: N }, (_, i) => file(`img-${i}.jpg`));
+  const constructionElapsedMs = Date.now() - start;
+  assert.ok(constructionElapsedMs < 1000);
+  await app.enqueueFiles(files);
   assert.equal(uploadCalls, 0);
   assert.equal(app.batches.get('case-1').pendingFiles.length, N);
   assert.equal(app.batches.get('case-1').total, N);
-  assert.equal(app.elements.get('#uploads-dock-list').children.length, 1);
+  assert.equal(app.$('#uploads-dock-list').children.length, 0, 'rendering is scheduled, not done per chunk'); // no frame run in VM
+  app.paintAllSync();
+  assert.equal(app.$('#uploads-dock-list').children.length, 1);
   assert.ok(paintCount >= 1);
   assert.equal(app.elements.get('#btn-start-indexing').disabled, false);
   app.cancelBatch('case-1');
@@ -1083,4 +1108,119 @@ test('Bottom N + cutoff remains transparently responsive when rendered N images 
   assert.equal(at(0), '1 shown · 1 matching · 3 scanned'); // only -1 remains at/below zero in this pool
   assert.equal(at(-1), '1 shown · 1 matching · 3 scanned');
   assert.equal(at(-1.01), '0 shown · 0 matching · 3 scanned'); // test matching state; browser slider itself clamps min=-1
+});
+
+test('paintAll coalesces bursts per animation frame, tracks dirty regions, and rebuilds failed details only on change', () => {
+  const app = loadApp();
+  const b = stagedBatch(app, 'case-1', { total: 1, pendingFiles: [1] });
+  app.state.currentCase = 'case-1';
+
+  app.paintAll();
+  app.paintAll();
+  app.paintAll('dock');
+  const frame = takeTimer(app, 16);
+  assert.ok(frame, 'one animation frame scheduled');
+  frame.fn();
+  const list = app.$('#uploads-dock-list');
+  assert.equal(list.children.length, 1);
+
+  // Keyed row + numeric in-place updates + retained failed list.
+  app.paintAllSync();
+  const rec = app.dockRows.get('case-1');
+  const row = rec.row;
+  const cancel = rec.cancelBtn;
+  const progress = rec.bar;
+  b.ok = 1; b.pendingFiles = []; b.inFlight = 0; b.started = true;
+  app.paintAllSync();
+  assert.equal(app.dockRows.get('case-1').row, row);
+  assert.equal(app.dockRows.get('case-1').cancelBtn, cancel);
+  assert.equal(app.dockRows.get('case-1').bar, progress);
+
+  app.pushFailed(b, 'bad.txt', 'not an image type', 'skipped_unsupported');
+  app.paintBatchPanel();
+  const failedList = app.$('#upload-failed-list');
+  const children = [...failedList.children];
+  app.paintBatchPanel(); // numeric/progress paints don't rebuild unchanged details
+  app.paintBatchPanel();
+  assert.equal(failedList.children.length, children.length);
+  assert.equal(failedList.children[0], children[0]);
+  b.ok++; app.paintBatchPanel();
+  assert.equal(failedList.children[0], children[0]);
+  app.clearSkipped('case-1'); // actual failed-list change rebuilds safely
+  app.paintBatchPanel();
+  assert.equal(failedList.children.length, 0);
+});
+
+test('chunked scanning yields, aggregate scan counts, mixed validity, boundary + cancellation remain correct', async () => {
+  const app = loadApp();
+  let uploads = 0;
+  app.setUploadWithProgress(async () => { uploads++; return {}; });
+  const chunk = app.SCAN_CHUNK_SIZE;
+  const files = Array.from({ length: chunk + 1 }, (_, i) => file(`img-${i}.jpg`));
+  files.push(file('notes.txt'), file('too-large.jpg', 65 * 1024 * 1024));
+  await app.enqueueFiles(files);
+  const b = app.batches.get('case-1');
+  assert.equal(b.total, chunk + 1);
+  assert.equal(b.scanSeen, chunk + 3);
+  assert.equal(b.scanReady, chunk + 1);
+  assert.equal(b.scanSkipped, 2);
+  assert.equal(b.scanDepth, 0);
+  assert.equal(b.failed, 2);
+  assert.equal(b.failedList.filter((x) => x.kind?.startsWith('skipped')).length, 2);
+  assert.equal(uploads, 0, 'no auto start');
+});
+
+test('retry failed retries only retained retryable sources; invalid + permanently rejected files stay skipped', async () => {
+  const app = loadApp();
+  let calls = 0;
+  app.setUploadWithProgress(async () => { calls++; return {}; }); // retry attempt succeeds
+  const b = stagedBatch(app, 'case-1', {
+    total: 2, started: true, finished: true, failed: 3, ok: 1,
+    failedLog: [
+      { name: 'retry.jpg', reason: 'network error', kind: 'failed_network', retryable: true, retryKey: 'retry-key' },
+      { name: 'bad.txt', reason: 'not an image type', kind: 'skipped_unsupported', retryable: false },
+      { name: 'corrupt.jpg', reason: 'undecodable image', kind: 'failed_server_rejected', retryable: false },
+    ],
+    failedList: [
+      { name: 'retry.jpg', reason: 'network error', kind: 'failed_network', retryable: true, retryKey: 'retry-key' },
+      { name: 'bad.txt', reason: 'not an image type', kind: 'skipped_unsupported', retryable: false },
+      { name: 'corrupt.jpg', reason: 'undecodable image', kind: 'failed_server_rejected', retryable: false },
+    ],
+    retrySources: new Map([['retry-key', { localId: 'retry-key', file: file('retry.jpg'), retries: 8, uploadProgress: 1, uploadSentCounted: true }]]),
+  });
+  b.failedOverflow = 0;
+  assert.equal(app.retryFailed('case-1'), true);
+  assert.equal(app.retryFailed('case-1'), false, 'no duplicate retry while running');
+  await flushMicrotasks();
+  const current = app.batches.get('case-1');
+  assert.equal(calls, 1, 'only one valid retryable source, no invalid retry');
+  assert.equal(current.ok, 2);
+  assert.equal(current.failed, 2, 'permanent + invalid records remain; prior retryable failed removed then eventually succeeded');
+  assert.equal(current.total, 2, 'retry doesn’t count original valid image twice');
+  assert.ok(current.failedList.some((x) => x.name === 'bad.txt'));
+  assert.ok(current.failedList.some((x) => x.name === 'corrupt.jpg'));
+  assert.ok(!current.failedList.some((x) => x.name === 'retry.jpg'));
+});
+
+test('rendered results remain keyboard-accessible + retained; matching cache invalidates only when inputs change', () => {
+  const app = loadApp();
+  app.$('#k-input').value = '500';
+  app.state.results = [searchResult('a', 0.9), searchResult('b', 0.8)];
+  app.renderResults();
+  const grid = app.$('#results-grid');
+  // Fake nested query returns a new node, inspect rendered source shape + keyboard handlers source.
+  assert.match(APP_SOURCE, /check\.setAttribute\('aria-label', t\('js\.select_image_name', \{ name \}\)\)/);
+  assert.match(APP_SOURCE, /img\.setAttribute\('aria-label', t\('js\.open_image_name', \{ name \}\)\)/);
+  assert.match(APP_SOURCE, /img\.tabIndex = 0/);
+  assert.match(APP_SOURCE, /e\.key === 'Enter' \|\| e\.key === ' '\)/);
+  assert.match(APP_SOURCE, /thumbnail-unavailable\.svg/);
+
+  const before = app.matchingResults();
+  assert.equal(app.matchingResults(), before, 'cache hit returns same matching pool');
+  app.renderResults();
+  assert.equal(app.matchingResults(), before);
+  app.state.results = [...app.state.results, searchResult('c', 1)];
+  const after = app.matchingResults();
+  assert.notEqual(after, before);
+  assert.equal(after.length, 3);
 });

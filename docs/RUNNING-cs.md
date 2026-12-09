@@ -246,7 +246,7 @@ Rychlá ukázka toho, co po přihlášení umíte:
    důkazních fotek; nikdo jiný ji nevidí, dokud ji nesdílíte.
 2. **Přidání obrázků** — otevřete záložku *Indexace* a přetáhněte fotografie (nebo celou složku)
    do oblasti pro přetažení, nebo použijte „Vybrat soubory". Podporováno: JPG, PNG, WEBP, BMP, TIFF,
-   až 20 MB na soubor. Uvidíte jediný ukazatel průběhu se počty („Indexuji… 12 / 34") — bez seznamu
+   až 64 MiB na soubor. Uvidíte jediný ukazatel průběhu se počty („Indexuji… 12 / 34") — bez seznamu
    souborů, takže i složky s tisíci fotek zůstávají rychlé. Neúspěšné soubory jsou uvedeny pod ukazatelem (název + důvod).
 3. **Vyhledávání** — otevřete záložku *Hledat*:
    - napište textový dotaz (např. „červený sedan") nebo nahrajte ukázkovou fotku a stiskněte Hledat;
@@ -403,7 +403,7 @@ with open("top3.zip", "wb") as out:
   „je to opravdu shoda?". Doladte si ji na vlastním materiálu.
 - **Izolace případů** — výsledky hledání nikdy nepřesahují hranice případu; id z jiného případu v
   požadavku na stažení se ticho zahodí.
-- Nahrávání je omezeno na **20 MB na obrázek**; ZIP export na **5000 obrázků**.
+- Nahrávání je omezeno na **64 MiB na obrázek**; ZIP export na **5000 obrázků**.
 
 ---
 

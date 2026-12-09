@@ -147,26 +147,31 @@
               <p class="label-caps mb-2" data-i18n="index.add_images">Add images to this case</p>
               <div id="dropzone" class="dropzone mb-3">
                 <p class="mb-1 fw-semibold" data-i18n="index.drop_hint">Drag &amp; drop images here (or a folder)</p>
-                <p class="small mb-2" data-i18n="index.formats">JPG, PNG, WEBP, BMP or TIFF — up to 20&nbsp;MiB each</p>
+                <p class="small mb-2" data-i18n="index.formats">JPG, JPEG, PNG, WEBP, BMP or TIFF — up to 64&nbsp;MiB each</p>
                 <input type="file" id="file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*" multiple class="d-none">
-                <button type="button" id="btn-browse" class="btn btn-sm btn-outline-primary" data-i18n="index.browse">Browse files</button>
-                <button type="button" id="btn-start-indexing" class="btn btn-sm btn-primary ms-2" data-i18n="index.start_indexing" disabled>Start indexing</button>
+                <div class="dropzone-actions">
+                  <button type="button" id="btn-browse" class="btn btn-sm btn-outline-primary" data-i18n="index.browse">Browse files</button>
+                  <button type="button" id="btn-start-indexing" class="btn btn-sm btn-primary" data-i18n="index.start_indexing" aria-describedby="btn-start-indexing-reason" disabled>Start indexing</button>
+                </div>
+                <p id="btn-start-indexing-reason" class="small mb-0 mt-2"></p>
               </div>
-              <!-- Aggregate batch status only (no per-file rows): loaded count, failed count, progress bar -->
-              <div id="upload-progress" class="d-none mb-2">
+              <!-- Aggregate batch status only (no per-file rows): completed, failed, skipped + progress + capped details -->
+              <div id="upload-progress" class="d-none mb-2" aria-busy="false">
                 <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
-                  <span id="upload-progress-label" class="label-caps"></span>
+                  <span id="upload-progress-label" class="label-caps" aria-live="off"></span>
                   <button type="button" id="btn-cancel-batch" class="btn btn-sm btn-outline-danger py-0" data-i18n="index.cancel">Cancel</button>
                 </div>
+                <span id="upload-live-region" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></span>
+                <p class="small text-muted-sentinel mb-1" data-i18n="index.cancel_explanation">Stop remaining cancels queued, in-flight, and retrying work for this case. Images already committed remain; nothing is rolled back.</p>
                 <!-- Transfer (XHR upload bytes) and indexed (server embedding + insertion) are separate phases. -->
                 <div id="upload-transfer-progress" class="mb-2">
                   <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
                     <span id="upload-transfer-label" class="label-caps" data-i18n="index.upload_transfer">Upload transfer</span>
                     <span id="upload-transfer-count" class="small mono"></span>
                   </div>
-                  <div class="progress progress-thin"><div id="upload-transfer-bar" class="progress-bar" role="progressbar" aria-label="Upload transfer" style="width: 0%"></div></div>
+                  <div class="progress progress-thin"><div id="upload-transfer-bar" class="progress-bar" role="progressbar" aria-label="Upload transfer" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0 / 0" style="width: 0%"></div></div>
                 </div>
-                <div class="progress progress-thin"><div id="upload-progress-bar" class="progress-bar" role="progressbar" style="width: 0%"></div></div>
+                <div class="progress progress-thin"><div id="upload-progress-bar" class="progress-bar" role="progressbar" aria-label="Embedding and insertion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0 / 0" style="width: 0%"></div></div>
                 <div class="d-flex gap-4 small mono mt-1">
                   <span id="upload-loaded-count" class="text-success"></span>
                   <span id="upload-failed-count" class="text-danger d-none"></span>
@@ -175,6 +180,12 @@
                 <details id="upload-failed-details" class="d-none mt-2">
                   <summary id="upload-failed-summary" class="small text-danger label-caps cursor-pointer"></summary>
                   <ul id="upload-failed-list" class="small mono mb-0 mt-1 ps-3"></ul>
+                  <div class="dropzone-actions justify-content-start mt-2">
+                    <button type="button" id="btn-retry-failed" class="btn btn-sm btn-outline-primary py-0" data-i18n="index.retry_failed">Retry failed</button>
+                    <button type="button" id="btn-clear-invalid" class="btn btn-sm btn-outline-secondary py-0" data-i18n="index.clear_invalid">Clear invalid</button>
+                    <button type="button" id="btn-remove-failed" class="btn btn-sm btn-outline-secondary py-0" data-i18n="index.remove_failed">Remove failed</button>
+                    <button type="button" id="btn-download-failed-list" class="btn btn-sm btn-outline-secondary py-0" data-i18n="index.download_failed_list">Download failed list</button>
+                  </div>
                 </details>
               </div>
             </div>
@@ -341,7 +352,7 @@ open("selection.zip", "wb").write(zip_bytes.content)</pre>
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header modal-header-dark">
-        <h5 class="modal-title label-caps modal-title-caps" data-i18n="share.title">Case access</h5>
+        <h2 class="modal-title label-caps modal-title-caps" data-i18n="share.title">Case access</h2>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
@@ -389,7 +400,7 @@ open("selection.zip", "wb").write(zip_bytes.content)</pre>
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header modal-header-ink">
-        <h5 class="modal-title label-caps modal-title-caps" data-i18n="admin.title">Officer accounts</h5>
+        <h2 class="modal-title label-caps modal-title-caps" data-i18n="admin.title">Officer accounts</h2>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
@@ -430,7 +441,7 @@ open("selection.zip", "wb").write(zip_bytes.content)</pre>
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header modal-header-dark">
-        <h5 class="modal-title label-caps modal-title-caps" data-i18n="tokens.title">API tokens</h5>
+        <h2 class="modal-title label-caps modal-title-caps" data-i18n="tokens.title">API tokens</h2>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
@@ -460,25 +471,26 @@ open("selection.zip", "wb").write(zip_bytes.content)</pre>
 </div>
 
 <!-- ======================= LIGHTBOX ======================= -->
-<div id="lightbox" class="lightbox-backdrop">
-  <button type="button" class="btn btn-close btn-close-white position-absolute top-0 end-0 m-3" id="lb-close"></button>
+<div id="lightbox" class="lightbox-backdrop" role="dialog" aria-modal="true" aria-labelledby="lb-filename" aria-describedby="lb-caption">
+  <button type="button" class="btn btn-close btn-close-white position-absolute top-0 end-0 m-3" id="lb-close" aria-label="Close" data-i18n-title="js.close" data-i18n-aria-label="js.close"></button>
   <div class="lightbox-stage">
-    <button type="button" class="lightbox-nav lightbox-prev" id="lb-prev">&#8249;</button>
+    <button type="button" class="lightbox-nav lightbox-prev" id="lb-prev" aria-label="Previous image" data-i18n-aria-label="js.previous_image">&#8249;</button>
     <img id="lb-img" alt="">
-    <button type="button" class="lightbox-nav lightbox-next" id="lb-next">&#8250;</button>
+    <button type="button" class="lightbox-nav lightbox-next" id="lb-next" aria-label="Next image" data-i18n-aria-label="js.next_image">&#8250;</button>
     <div class="lightbox-bar">
       <span><span id="lb-filename"></span></span>
       <span class="mono"><span id="lb-score"></span></span>
       <span id="lb-caption" class="text-muted-sentinel"></span>
-      <button type="button" class="btn-lb-save" id="btn-lb-save" data-i18n-title="js.save_img_title">&#11015;</button>
+      <button type="button" class="btn-lb-save" id="btn-lb-save" data-i18n-title="js.save_img_title" data-i18n-aria-label="js.save_img_title" aria-label="Save image">&#11015;</button>
     </div>
   </div>
 </div>
 
 <!-- active uploads dock: progress for EVERY case with a running batch, wherever you are -->
 <div id="uploads-dock" class="card uploads-dock d-none">
-  <div class="card-header py-1 px-3 d-flex justify-content-between align-items-center">
+  <div class="card-header py-1 px-3 d-flex justify-content-between align-items-center gap-2 flex-wrap">
     <span data-i18n="dock.title">Active uploads</span>
+    <span id="embedder-status" class="small embedder-unknown" role="status" aria-live="polite"></span>
   </div>
   <div id="uploads-dock-list" class="px-3 py-2"></div>
 </div>
