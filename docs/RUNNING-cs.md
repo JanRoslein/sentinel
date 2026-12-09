@@ -253,8 +253,10 @@ Rychlá ukázka toho, co po přihlášení umíte:
    - výsledky zobrazují skóre podobnosti od −1 do 1 (vyšší = podobnější); u tohoto modelu skutečné
      shody typicky dosahují **0,2–0,4** a úplně stejný obrázek ~1,0;
    - posuvníkem **hranice skóre** schováte slabé zásahy a *Top N / Bottom N* proberete jen nejsilnější
-     nebo nejslabší výsledky (užitečné pro kontrolu falešných pozitiv);
-   - zaškrtněte jednotlivé výsledky a stiskněte **Stáhnout vybrané**, nebo si nechte stáhnout vše nad/pod
+     nebo nejslabší výsledky (užitečné pro kontrolu falešných pozitiv); v režimu *Bottom N* při
+     zvyšování hranice kladným směrem zahodíte slabé výsledky a zobrazíte další nejslabší zásahy,
+     které pořád vyhovují;
+   - zaškrtněte jednotlivé výsledky a stiskněte **Stáhnout vybrané**, nebo si nechte stáhnout vše nad
      hranicí jako ZIP.
 4. **Sdílení případu** — otevřete menu případu → *Přístup*. Udělte jinému osobnímu číslu (nebo celému
    skupině) roli *editor* (může nahrávat) nebo *viewer* (může hledat a stahovat). Přístup kdykoli zrušíte.

@@ -255,8 +255,10 @@ A quick tour of what you can do once signed in:
    - results show similarity scores from −1 to 1 (higher = more similar); for this model, real
      matches typically score around **0.2–0.4** and the exact same image scores ~1.0;
    - use the **score cutoff** slider to hide weak hits, and *Top N / Bottom N* to review only
-     the strongest or weakest results (useful for checking false positives);
-   - tick individual results and press **Download selected**, or download everything above/below
+     the strongest or weakest results (useful for checking false positives); in *Bottom N*, raise
+     the cutoff towards positive scores to drop weak results and see the next lowest-scoring
+     images that still match;
+   - tick individual results and press **Download selected**, or download every image at or above
      the cutoff as a ZIP.
 4. **Share a case** — open the case menu → *Access*. Grant another officer ID (or a whole group)
    the role *editor* (can upload) or *viewer* (can search and download). You can revoke access at any time.

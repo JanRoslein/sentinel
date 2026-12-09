@@ -926,7 +926,7 @@ test('Bottom N selects lowest-scoring images from the entire case/case-set pool,
   const app = loadApp();
   app.$('#k-input').value = '5';
   app.state.viewMode = 'bottom';
-  app.state.upperBound = 1;
+  app.state.upperBound = -1;
 
   // Simulate a full-pool response. The 5 globally lowest scores are outside the first
   // 500 highest scores that a server-side top-k prefilter would previously have returned.
@@ -974,7 +974,7 @@ test('cutoff filtering uses scores outside currently rendered DOM; Top/Bottom N 
   const lowest = app.visibleResults();
   assert.equal(lowest.length, 5);
   assert.ok(lowest[0].score <= lowest[4].score);
-  assert.ok(lowest[4].score <= 0.5);
+  assert.ok(lowest.every((r) => r.score >= 0.5), 'Bottom N examines the lowest-scoring results that meet the inclusion cutoff');
   assert.ok(app.matchingResults().length > lowest.length);
 });
 
@@ -1088,7 +1088,7 @@ test('actual cutoff slider event updates latest value once per animation frame',
   assert.ok(frame, 'animation frame requested');
 });
 
-test('Bottom N + cutoff remains transparently responsive when rendered N images do not change', () => {
+test('Bottom N renders the next lowest matching images as cutoff moves towards positive scores', () => {
   const app = loadApp();
   app.$('#k-input').value = '1';
   app.state.results = [searchResult('low', -1), searchResult('mid', 0.5), searchResult('high', 1)];
@@ -1097,17 +1097,16 @@ test('Bottom N + cutoff remains transparently responsive when rendered N images 
   const slider = app.$('#cutoff-slider');
   const at = (value) => {
     slider.value = String(value);
-    slider.listeners.input[0]({ target: slider }); // schedule; render matching directly for synchronous assertion
-    app.state.upperBound = value;
+    slider.listeners.input[0]({ target: slider }); // actual slider event + keyed reconciliation
     app.renderResults();
-    return app.$('#results-summary').textContent;
+    return app.$('#results-grid').children.map((card) => card.dataset.id);
   };
 
-  assert.equal(at(1), '1 shown · 3 matching · 3 scanned');
-  assert.equal(at(0.5), '1 shown · 2 matching · 3 scanned', 'matching responds even if Bottom N image stays same');
-  assert.equal(at(0), '1 shown · 1 matching · 3 scanned'); // only -1 remains at/below zero in this pool
-  assert.equal(at(-1), '1 shown · 1 matching · 3 scanned');
-  assert.equal(at(-1.01), '0 shown · 0 matching · 3 scanned'); // test matching state; browser slider itself clamps min=-1
+  assert.deepEqual(Array.from(at(-1)), ['low'], 'without an inclusion boundary Bottom N starts at the global minimum');
+  assert.deepEqual(Array.from(at(0.5)), ['mid'], 'nonmatching low score drops out; Mid is lowest matching score');
+  assert.deepEqual(Array.from(at(1)), ['high'], 'higher cutoff moves Bottom N to next image at/above cutoff');
+  assert.equal(app.$('#cutoff-val').textContent, '1.00');
+  assert.equal(app.$('#results-summary').textContent, '1 shown · 1 matching · 3 scanned');
 });
 
 test('paintAll coalesces bursts per animation frame, tracks dirty regions, and rebuilds failed details only on change', () => {

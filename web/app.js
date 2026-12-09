@@ -10,7 +10,7 @@ const state = {
   imageMeta: new Map(), // imageId -> {filename, caption} (from /images)
   results: [],       // last search results [{id, score, caption}] (server-sorted desc)
   cutoff: 0,         // top mode: show scores >= cutoff
-  upperBound: 1,     // bottom mode: show scores <= upperBound
+  upperBound: -1,    // bottom mode legacy key: inclusion lower bound; show matching scores >= upperBound
   viewMode: 'top',
   selected: new Set(),
   lbIndex: -1,       // lightbox position within visibleResults()
@@ -1481,9 +1481,9 @@ function applyViewMode(mode, resetSlider) {
     state.cutoff = parseFloat($('#cutoff-slider').value);
     $('#btn-download-cutoff').textContent = t('search.download_ge');
   } else {
-    if (resetSlider) $('#cutoff-slider').value = 1;
+    if (resetSlider) $('#cutoff-slider').value = -1;
     state.upperBound = parseFloat($('#cutoff-slider').value);
-    $('#btn-download-cutoff').textContent = t('search.download_le');
+    $('#btn-download-cutoff').textContent = t('search.download_ge');
   }
 }
 
@@ -1508,16 +1508,22 @@ function resultLimit() {
 // Filter + order the ENTIRE retrieved case/case-set pool, then choose N. Only visibleResults()
 // applies output N + the separate DOM/display cap; highest-scoring server top-k prefilter would
 // make Bottom N / low cutoff review inspect only a subset of the cases. Cache by actual inputs.
+// Bottom N orders matching scores ascending; visibleResults() keeps N. Moving its inclusion
+// cutoff towards positive scores removes weak results and advances the next matching images.
 let matchingCache = { source: null, viewMode: '', cutoff: null, upperBound: null, value: [] };
 function matchingResults() {
   if (matchingCache.source === state.results && matchingCache.viewMode === state.viewMode
     && matchingCache.cutoff === state.cutoff && matchingCache.upperBound === state.upperBound) return matchingCache.value;
 
-  let rs = [...state.results].sort((a, b) => b.score - a.score); // full pool, score-descending
+  let rs;
   if (state.viewMode === 'top') {
-    rs = rs.filter((r) => r.score >= state.cutoff);
+    // Highest N among results at/above the inclusion cutoff; score-descending.
+    rs = [...state.results].sort((a, b) => b.score - a.score).filter((r) => r.score >= state.cutoff);
   } else {
-    rs = rs.filter((r) => r.score <= state.upperBound).reverse(); // lowest first for FP review
+    // Bottom N reviews borderline matching results: N lowest scores among results at/above
+    // the inclusion cutoff, score-ascending. As the cutoff moves towards positive scores,
+    // lower-scoring results drop out and the next matching images move into Bottom N.
+    rs = [...state.results].sort((a, b) => a.score - b.score).filter((r) => r.score >= state.upperBound);
   }
   matchingCache = { source: state.results, viewMode: state.viewMode, cutoff: state.cutoff, upperBound: state.upperBound, value: rs };
   return rs;
@@ -1701,14 +1707,14 @@ async function downloadZip(ids, kind, caseID) {
 // Full-scan cutoff export — the backend re-runs the similarity search over the case's WHOLE
 // image set (embedder fetch = full indexed count, capped at exportCap) and zips everything at
 // or above the threshold. This is NOT the client-side filtered view (k <= 500), so the export
-// covers the entire dataset, not just the displayed results.
+// covers the entire dataset, not just the displayed results. Bottom N changes which results
+// fill N in the displayed review; cutoff downloads still include the full matching pool.
 async function exportByCutoff() {
   const caseIDs = effectiveCaseIDs();
   if (!caseIDs.length) { toast(t('js.select_case_first'), 'error'); return; }
   if (!state.lastImageFile && !state.lastQuery.trim()) { toast(t('js.enter_query'), 'error'); return; }
   const cutoff = state.viewMode === 'top' ? state.cutoff : state.upperBound;
-  const ge = state.viewMode === 'top';
-  const params = new URLSearchParams({ q: state.lastQuery, cutoff: String(cutoff), ge: ge ? '1' : '0' });
+  const params = new URLSearchParams({ q: state.lastQuery, cutoff: String(cutoff), ge: '1' });
   if (caseIDs.length > 1) params.set('cases', caseIDs.join(','));
   const primary = caseIDs[0];
   try {

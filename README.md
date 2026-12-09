@@ -12,6 +12,75 @@ per-case search on pgvector, and PostgreSQL — with the vector extension — as
 for users/sessions/cases/ACLs **and** the vector store. Full contract in `docs/API.md`, design
 and measured performance in `docs/ARCHITECTURE.md`.
 
+## Intended use, accuracy, and responsible use
+
+Sentinel is intended especially for **authorized law-enforcement investigation, evidence triage,
+and other authorized document/image-review workflows**. Its main purpose is to help people quickly
+narrow large image collections to candidate images for **manual overview**: for example, retrieve
+possible hits for a text description or example image, prioritize which authorized images to inspect
+first, review false positives, or locate possible relevant material before closer examination.
+
+**Bottom N is useful for checking which results have the lowest matching scores; Top N is useful for
+reviewing the strongest candidates; score cutoffs can remove weak results. None of these make a
+result definitive.** It is a candidate filter, not a certified accuracy-oriented image classifier
+(such as a task-trained Vision Transformer or CNN), not a legal determination, and not proof that an
+image contains or does not contain something.
+
+Accuracy varies. Results are approximate semantic retrieval with **false positives and false
+negatives**; a score is not a calibrated probability or confidence in guilt, illegality, age,
+identity, or content. Quality depends on the query, image, dataset, language, prompt wording, score
+cutoff, model, and domain. The bundled OpenCLIP ViT-B/32 checkpoint was trained on uncurated
+web-scale data; its upstream model card says it was trained/evaluated only for English and marks
+untested or unconstrained deployed use, surveillance, and facial recognition as out-of-scope.
+Validate recall and precision on an authorized representative dataset for the actual task and retain
+appropriate human verification, chain-of-custody, access controls, audit, and organizational policy.
+Only search material you are legally authorized to access; case sharing permissions are not a
+substitute for legal authority.
+
+### NSFW, CSAM, and sensitive evidence
+
+The model can help generate **possible hits for authorized human review**, not reliable conclusions.
+NSFW content is not necessarily CSAM, and a high or low CLIP score does not establish that anything
+illegal is present. In particular, Sentinel is **not a certified CSAM detector**; it cannot reliably
+establish that CSAM is present or absent, whether a person is a child, whether abuse occurred, or
+whether material can legally be possessed. It must not replace organizationally approved specialized
+screening, qualified expert review, mandatory reporting, or other legal duties.
+
+Relevant authorized use cases include triaging a dataset known or suspected to contain prohibited
+material, prioritizing which already-authorized items a qualified reviewer should inspect, finding
+possible hits for a supplied query, and helping review mixed image sets while preserving evidence.
+Do **not** use it to retrieve, copy, create, circulate, or expose CSAM, NSFW, or other sensitive
+material without lawful authority; restrict access; keep suspected CSAM securely isolated; preserve
+required evidence; avoid inspecting it yourself unless trained, authorized, and legally permitted;
+and follow applicable reporting, preservation, chain-of-custody, and privacy rules. A missed result
+or an unmatched result does not clear a dataset. Check current local law and organizational policy.
+
+The upstream model card says its training data is uncurated, can contain strongly discomforting or
+disturbing content, and offers optional NSFW filtering that does not eliminate all harmful content.
+Its checkpoint provenance references the original LAION-2B English subset / LAION-5B, not a promise
+that the weights are CSAM-free. The original LAION-5B release was withdrawn pending safety review
+after reports of CSAM links; LAION’s later Re-LAION is a cleaned successor, but this checkpoint’s
+card does not say it was trained on Re-LAION. An MIT model license covers software/model-weight
+licensing, not permission to process prohibited content, guarantees about training-data purity,
+accuracy, or lawful handling. Input images, datasets, outputs, and any evidence retain separate
+legal, privacy, copyright, chain-of-custody, and policy obligations. Consult legal + child-safety
+and forensic experts; this document is not legal advice.
+
+## License
+
+First-party source code, documentation, and project-authored assets in this repository are licensed
+under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) (`Apache-2.0`). This does not
+relicense or restrict separately licensed components.
+
+Third-party components retain their own licenses, copyright notices, model cards, dataset terms,
+restrictions, and attribution requirements. These include the MIT-licensed OpenCLIP software and
+MIT-tagged `CLIP-ViT-B-32-laion2B-s34B-b79K` checkpoint in `weights/`, MIT-licensed Bootstrap +
+Popper, bundled SIL Open Font License 1.1 fonts, PostgreSQL/pgvector, Python and Go dependencies,
+container bases, and CUDA/PyTorch components where used. Preserve their notices and review their
+licenses + model terms, especially before redistribution or deployment. Root `Apache-2.0` licensing
+does not imply accuracy, safety, legal compliance, dataset clearance, or CSAM safety. This review
+is informational, not legal advice; verify exact component versions and obligations before release.
+
 ## Quickstart (Docker — recommended)
 
 ```bash

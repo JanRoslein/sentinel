@@ -14,6 +14,78 @@ případu na pgvector a PostgreSQL — s pgvector rozšířením — jako systé
 uživatele/relace/případy/ACLs **a zároveň** vectorové úložiště. Celý kontrakt viz `docs/API.md`,
 design a naměřená výkonost viz `docs/ARCHITECTURE.md`.
 
+## Zamýšlené použití, přesnost a odpovědné používání
+
+Sentinel je určen zejména pro **ověřené policejní vyšetřování, řazení a přezkum důkazů a další
+autorizované workflow kontroly dokumentů a obrázků**. Hlavním účelem je pomoci rychle zúžit velké
+sbírky obrázků na kandidátní položky pro **ruční kontrolu**: například najít možné zásahy podle
+textového popisu nebo příkladového obrázku, upřednostnit, které autorizované obrázky má člověk
+prověřit jako první, zkontrolovat falešné pozitiva, nebo najít potenciálně relevantní materiál před
+podrobnějším zkoumáním.
+
+**Bottom N slouží ke kontrole výsledků s nejnižšími shodnými skóre; Top N ke kontrole nejsilnějších
+kandidátů; hranice skóre může odstranit slabé výsledky. Ani jedno z toho výsledek nedělá definitivním.**
+Jde o filtr kandidátů, nikoli certifikovaný klasifikátor obrázků zaměřený na přesnost (například
+Vision Transformer nebo CNN), nikoli právní závěr a nikoli důkaz, že obrázek něco obsahuje nebo
+neobsahuje.
+
+Přesnost se liší. Výsledky jsou přibližné sémantické vyhledávání s **falešně pozitivními i falešně
+negativními výsledky**; skóre není kalibrovaná pravděpodobnost ani jistota viny, protiprávnosti,
+věku, identity nebo obsahu. Kvalita závisí na dotazu, obrázku, datové sadě, jazyce, znění promptu,
+hranici skóre, modelu a doméně. Zabalený checkpoint OpenCLIP ViT-B/32 byl trénován na nekurátovaných
+datech z webu; upstream model card uvádí trénování i hodnocení pouze pro angličtinu a označuje
+neprověřené nebo neomezené nasazení, sledování (surveillance) a rozpoznávání obličejů jako
+out-of-scope. Pro konkrétní úkol ověřte recall a precision na autorizované reprezentativní datové
+sadě a zachovejte příslušnou lidskou verifikaci, chain of custody, řízení přístupu, audit a
+organizační pravidla. Vyhledávejte pouze materiál, ke kterému máte zákonné oprávnění; oprávnění ke
+sdílení případu není náhradou za zákonnou pravomoc.
+
+### NSFW, CSAM a citlivé důkazy
+
+Model umí pomoci vytvořit **možné relevantní zásahy pro autorizovanou lidskou kontrolu**, ne spolehlivé
+závěry. NSFW obsah není nutně CSAM (materiál sexuálního zneužívání dětí); vysoké ani nízké CLIP
+skóre nedokazuje přítomnost protiprávního materiálu. Sentinel zejména **není certifikovaný detektor
+CSAM**; nedokáže spolehlivě zjistit, zda CSAM je nebo není přítomno, zda osoba je dítě, zda k
+zneužití došlo, nebo zda materiál lze legálně vlastnit. Nenahrazuje schválené specializované
+screeningové nástroje, posouzení kvalifikovaného experta, povinné hlášení ani jiné právní povinnosti.
+
+Relevantní autorizovaná použití zahrnují řazení datové sady, u které je známo nebo podezřelé, že
+obsahuje zakázaný materiál; upřednostnění, které již autorizované položky má kvalifikovaný reviewer
+prověřit; hledání možných zásahů pro zadaný dotaz; a kontrolu smíšených sbírek při zachování důkazů.
+Nepoužívejte aplikaci k vyhledávání, kopírování, vytváření, šíření ani zpřístupnění CSAM, NSFW nebo
+jiného citlivého materiálu bez zákonného oprávnění; omezte přístup; izolujte a bezpečně uložte
+podezřelé CSAM; zachovejte požadované důkazy; nedívejte se na něj sami, pokud k tomu nejste vyškoleni,
+pověřeni a podle zákona oprávněni; a dodržujte platná pravidla hlášení, uchování, chain of custody,
+soukromí a právního řízení. Výsledek, který nebyl nalezen, ani výsledek bez shody neprokazuje, že
+datová sada je čistá. Ověřte aktuální zákon a organizační pravidla.
+
+Upstream model card uvádí, že trénovací data nejsou kurátovaná, mohou obsahovat silně nepříjemný
+nebo znepokojivý obsah, a nabízí volitelné NSFW filtrování, které neodstraní veškerý škodlivý
+obsah. Provenience checkpointu odkazuje na původní anglickou podmnožinu LAION-2B / LAION-5B, nikoli
+na záruku, že váhy jsou CSAM-free. Původní release LAION-5B byl stažen pending safety review po
+hlášeních o CSAM odkazech; pozdější LAION Re-LAION je očištěná nástupnická datová sada, ale model
+card tohoto checkpointu neuvádí trénování na Re-LAION. Licence MIT pro model není povolení zpracovávat
+zakázaný obsah a nezaručuje čistotu trénovacích dat, přesnost ani zákonné nakládání. Na vstupní
+obrázky, datové sady, výstupy a důkazy se vztahují samostatné právní, privacy, copyright,
+chain-of-custody a policy povinnosti. Poraďte se s právními, child-safety a forenzními odborníky;
+tento text není právní rada.
+
+## Licence
+
+Vlastní zdrojový kód, dokumentace a projektové assety v tomto repository jsou licencovány pod
+**Apache License, Version 2.0**. Viz [LICENSE](LICENSE) (`Apache-2.0`). Tím se nelicencují ani
+nenahrazují samostatně licencované komponenty.
+
+Third-party komponenty si zachovávají vlastní licence, copyright notices, model cards, podmínky
+datových sad, omezení a attribution requirements. Patří sem MIT-licencovaný OpenCLIP software a
+MIT-tagged checkpoint `CLIP-ViT-B-32-laion2B-s34B-b79K` v `weights/`, MIT-licencovaný Bootstrap +
+Popper, zabalená písma pod SIL Open Font License 1.1, PostgreSQL/pgvector, Python a Go závislosti,
+container bases a komponenty CUDA/PyTorch, pokud se používají. Zachovejte jejich notices a před
+redistribucí nebo nasazením ověřte licence + model terms, zejména podmínky checkpointu. Kořenová
+licence `Apache-2.0` neslibuje přesnost, bezpečnost, právní compliance, čistotu datových sad ani
+CSAM safety. Tento přehled je informativní, nikoli právní rada; před vydáním ověřte přesné verze
+komponent a povinnosti.
+
 ## Rychlý start (Docker — doporučeno)
 
 ```bash

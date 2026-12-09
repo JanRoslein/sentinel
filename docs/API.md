@@ -133,17 +133,23 @@ responses to `k`. Calls without `scope=all` retain legacy server-side top-k retr
 uses `scope=all`, applies `k` itself after score-cutoff filtering, and renders at most 500
 matching cards.
 
+SPA **Top N** keeps N highest scores among `score >= cutoff`, ordered highest first. SPA
+**Bottom N** keeps N lowest scores among `score >= cutoff`, ordered lowest first, for borderline
+false-positive review. As the Bottom N cutoff moves towards positive scores, weak results leave
+the matching pool and the next lowest-scoring matching images enter N. Score cutoffs remain in
+cosine range −1…1; output N remains independently 1–500.
+
 ### Downloads
 
 POST `/api/v1/cases/:id/download` — `{"image_ids":["...", ...]}` (≤5000).
 Streams a ZIP of the requested images; ids from other cases or with status ≠ indexed are
 silently dropped. 200 → `application/zip` · 400 empty/too many · 404 nothing downloadable.
 
-#### Full-scan threshold exports (the SPA's "Download ≥ cutoff" / "Download ≤ threshold")
+#### Full-scan threshold exports (the SPA's "Download ≥ cutoff"; API `ge=0|1`)
 
 | Method & path | Role | Notes |
 |---|---|---|
-| GET `/api/v1/cases/:id/export/text?q=<text>&cutoff=<float>&ge=<0\|1>` | viewer+ | `ge` defaults to 1 (keep `score ≥ cutoff`; pass `ge=0` for the bottom-N "≤ threshold" mode). Full-scan: the embedder is asked for the case's **entire** ranked list (fetch = indexed count, capped at 20000) and every image at/above the threshold is zipped — **not** limited to the client's display window (`k` ≤ 500). 200 → `application/zip` + `X-Export-Count` (matched image count); 400 missing `q`; 404 nothing at/above cutoff |
+| GET `/api/v1/cases/:id/export/text?q=<text>&cutoff=<float>&ge=<0\|1>` | viewer+ | `ge` defaults to 1 (keep `score ≥ cutoff`; external callers may pass `ge=0` for `score ≤ cutoff`). The SPA uses `ge=1`; **Bottom N** only changes which matching results fill N in its displayed review, not this full matching export. Full-scan: the embedder is asked for the case's **entire** ranked list (fetch = indexed count, capped at 20000) and every image on the selected side of the threshold is zipped — **not** limited to the client's display window (`k` ≤ 500). 200 → `application/zip` + `X-Export-Count` (matched image count); 400 missing `q`; 404 nothing matching the selected cutoff direction |
 | POST `/api/v1/cases/:id/export/image?cutoff=<float>&ge=<0\|1>` | viewer+ | multipart `file` + `cutoff` (+ optional `ge`); image-to-image twin of the text export — same full-scan + threshold semantics |
 
 Both accept `cases=<uuid>,…` like the search endpoints (multi-case fan-out).
